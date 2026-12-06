@@ -12,7 +12,7 @@ add_library(liquidglass MODULE
     liquidglasseffect.cpp
     liquidglass.qrc
 )
-target_link_libraries(liquidglass PRIVATE KWin::kwin KF6::ConfigCore KF6::CoreAddons Qt6::Gui)
+target_link_libraries(liquidglass PRIVATE KWin::kwin KF6::ConfigCore KF6::CoreAddons Qt6::Gui Qt6::DBus)
 
 # Build output mirrors the install layout so a nested KWin can load it via QT_PLUGIN_PATH.
 set_target_properties(liquidglass PROPERTIES

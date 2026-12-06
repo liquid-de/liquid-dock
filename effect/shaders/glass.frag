@@ -17,6 +17,13 @@ uniform vec4 tint;           // rgb + strength in a
 uniform float highlight;     // specular rim strength
 uniform float opacity;
 
+// Shaped glass (a client's SetShapes): up to 8 boxes melted together with a smooth union.
+// shapeCount == 0 draws the single `box` above.
+uniform vec4 shapes[8];      // xy = centre, zw = half size
+uniform float shapeRadius[8];
+uniform int shapeCount;
+uniform float smoothness;    // how far shapes reach out to each other (px)
+
 in vec2 uv;
 in vec2 vertex;
 
@@ -32,9 +39,27 @@ float sdSquircleBox(vec2 p, vec2 halfSize, float r, float n)
     return corner + min(max(q.x, q.y), 0.0) - r;
 }
 
+// Polynomial smooth minimum: near each other, the shapes pull a liquid neck between them.
+float smin(float a, float b, float k)
+{
+    float h = max(k - abs(a - b), 0.0) / k;
+    return min(a, b) - h * h * k * 0.25;
+}
+
 float sdf(vec2 p)
 {
-    return sdSquircleBox(p - box.xy, box.zw, radius, squircle);
+    if (shapeCount <= 0) {
+        return sdSquircleBox(p - box.xy, box.zw, radius, squircle);
+    }
+    float d = 1e6;
+    for (int i = 0; i < 8; ++i) {
+        if (i >= shapeCount) {
+            break;
+        }
+        float di = sdSquircleBox(p - shapes[i].xy, shapes[i].zw, shapeRadius[i], squircle);
+        d = smoothness > 0.01 ? smin(d, di, smoothness) : min(d, di);
+    }
+    return d;
 }
 
 vec2 toUv(vec2 p)

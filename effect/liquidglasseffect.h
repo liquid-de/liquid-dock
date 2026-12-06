@@ -8,6 +8,7 @@
 #include "opengl/glutils.h"
 
 #include <QColor>
+#include <QDBusContext>
 #include <QStringList>
 #include <QTimer>
 
@@ -22,6 +23,34 @@ namespace KWin
 
 class BackgroundEffectItem;
 class Window;
+class LiquidGlassEffect;
+class ShapeClientTracker;
+
+// D-Bus face of the effect: org.kde.KWin /LiquidGlass, interface org.kde.liquidglass.
+// Lets a client draw its glass as several shapes that melt into each other, and move them
+// every frame (Beacon's search pill and the buttons that pull out of it).
+class LiquidGlassShapesAdaptor : public QObject, protected QDBusContext
+{
+    Q_OBJECT
+    Q_CLASSINFO("D-Bus Interface", "org.kde.liquidglass")
+
+public:
+    explicit LiquidGlassShapesAdaptor(LiquidGlassEffect *effect);
+
+public Q_SLOTS:
+    // 1: SetShapes exists.
+    Q_SCRIPTABLE int Version() const;
+    // Glass for the caller's own windows (same pid) whose class contains windowClass.
+    // style: "liquidglass;key=value;..." as in a window title. shapes: x, y, width, height,
+    // radius per shape (logical px, window-local; radius < 0 = fully round), at most 8.
+    // smoothness: how far (px) shapes reach out to melt into each other; 0 = plain union.
+    // opacity: 0..1 for the glass. An empty list removes the glass.
+    Q_SCRIPTABLE void SetShapes(const QString &windowClass, const QString &style, const QList<double> &shapes, double smoothness, double opacity);
+
+private:
+    LiquidGlassEffect *m_effect;
+    ShapeClientTracker *m_tracker; // child object
+};
 
 // A CrossFadeEffect so the fill animation can fade the window's old contents into the new.
 class LiquidGlassEffect : public CrossFadeEffect
@@ -50,6 +79,10 @@ public:
         return 21;
     }
 
+    static constexpr int MaxShapes = 8;
+    void setShapes(const QString &busName, pid_t pid, const QString &windowClass, const QString &style, const QList<double> &shapes, double smoothness, double opacity);
+    void forgetShapeClient(const QString &busName);
+
 private:
     using Clock = std::chrono::steady_clock;
 
@@ -75,6 +108,21 @@ private:
             Notification, // slides in from the right; slides out; glides to new positions
         } animation = Animation::None;
         bool dock = false; // hides when windows overlap it, and maximized windows stop above it
+        bool shaped = false; // drawn from a client's shapes (SetShapes) instead of the window rect
+    };
+
+    // Glass a client draws itself as a few shapes, set over D-Bus (see LiquidGlassShapesAdaptor).
+    struct ShapeClient
+    {
+        QString busName;
+        pid_t pid = 0;
+        QString windowClass;
+        QString styleSpec; // the style string last parsed into style
+        GlassStyle style;
+        QList<RectF> rects; // window-local, logical px
+        QList<qreal> radii; // logical px; < 0 = fully round
+        qreal smoothness = 0;
+        qreal opacity = 1;
     };
 
     struct RenderData
@@ -112,6 +160,8 @@ private:
     // The style for a window, or nothing if it gets no glass.
     std::optional<GlassStyle> styleFor(EffectWindow *w) const;
     std::optional<GlassStyle> styleFromCaption(const QString &caption) const;
+    const ShapeClient *shapeClientFor(EffectWindow *w) const;
+    RectF effectRect(EffectWindow *w, const GlassStyle &style) const; // window-local area the glass covers
     void slotWindowClosed(EffectWindow *w);
     void windowMoved(EffectWindow *w, const RectF &oldGeometry);
     bool animating(const WindowData &data, Clock::time_point now) const;
@@ -155,7 +205,14 @@ private:
         int tint = -1;
         int highlight = -1;
         int opacity = -1;
+        int shapes = -1;
+        int shapeRadius = -1;
+        int shapeCount = -1;
+        int smoothness = -1;
     } m_loc;
+
+    std::vector<ShapeClient> m_shapeClients;
+    std::unique_ptr<LiquidGlassShapesAdaptor> m_dbus;
 
     // Config ([Effect-liquidglass] in kwinrc), logical pixels where applicable.
     QString m_matchCaption;

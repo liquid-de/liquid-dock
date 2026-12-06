@@ -22,12 +22,18 @@
 #include <KConfigGroup>
 #include <KSharedConfig>
 
+#include <QDBusConnection>
+#include <QDBusConnectionInterface>
+#include <QDBusMessage>
+#include <QDBusReply>
+#include <QDBusServiceWatcher>
 #include <QLoggingCategory>
 #include <QMatrix4x4>
 #include <QPointer>
 #include <QTimer>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 
 Q_LOGGING_CATEGORY(LIQUIDGLASS, "kwin_effect_liquidglass", QtInfoMsg)
@@ -39,6 +45,68 @@ static void ensureResources()
 
 namespace KWin
 {
+
+namespace
+{
+const QString ShapesPath = QStringLiteral("/LiquidGlass");
+}
+
+// Remembers which process each D-Bus client is (looked up once per connection, not per call:
+// clients send shapes every frame) and drops its shapes when it disconnects.
+class ShapeClientTracker : public QObject
+{
+public:
+    explicit ShapeClientTracker(LiquidGlassEffect *effect)
+        : m_watcher(QString(), QDBusConnection::sessionBus(), QDBusServiceWatcher::WatchForUnregistration)
+    {
+        connect(&m_watcher, &QDBusServiceWatcher::serviceUnregistered, this, [this, effect](const QString &name) {
+            m_pids.remove(name);
+            m_watcher.removeWatchedService(name);
+            effect->forgetShapeClient(name);
+        });
+    }
+
+    pid_t pidOf(const QDBusConnection &connection, const QString &name)
+    {
+        if (const auto it = m_pids.constFind(name); it != m_pids.constEnd()) {
+            return *it;
+        }
+        const QDBusReply<uint> reply = connection.interface()->servicePid(name);
+        if (!reply.isValid()) {
+            return 0;
+        }
+        m_pids.insert(name, pid_t(reply.value()));
+        m_watcher.addWatchedService(name);
+        return pid_t(reply.value());
+    }
+
+private:
+    QDBusServiceWatcher m_watcher;
+    QHash<QString, pid_t> m_pids;
+};
+
+LiquidGlassShapesAdaptor::LiquidGlassShapesAdaptor(LiquidGlassEffect *effect)
+    : m_effect(effect)
+    , m_tracker(new ShapeClientTracker(effect))
+{
+    m_tracker->setParent(this);
+}
+
+int LiquidGlassShapesAdaptor::Version() const
+{
+    return 1;
+}
+
+void LiquidGlassShapesAdaptor::SetShapes(const QString &windowClass, const QString &style, const QList<double> &shapes, double smoothness, double opacity)
+{
+    const QString sender = message().service();
+    const pid_t pid = m_tracker->pidOf(connection(), sender);
+    if (pid <= 0) {
+        sendErrorReply(QDBusError::AccessDenied, QStringLiteral("Could not tell which process is calling"));
+        return;
+    }
+    m_effect->setShapes(sender, pid, windowClass, style, shapes, smoothness, opacity);
+}
 
 LiquidGlassEffect::LiquidGlassEffect()
 {
@@ -65,6 +133,15 @@ LiquidGlassEffect::LiquidGlassEffect()
     m_loc.tint = m_shader->uniformLocation("tint");
     m_loc.highlight = m_shader->uniformLocation("highlight");
     m_loc.opacity = m_shader->uniformLocation("opacity");
+    m_loc.shapes = m_shader->uniformLocation("shapes");
+    m_loc.shapeRadius = m_shader->uniformLocation("shapeRadius");
+    m_loc.shapeCount = m_shader->uniformLocation("shapeCount");
+    m_loc.smoothness = m_shader->uniformLocation("smoothness");
+
+    m_dbus = std::make_unique<LiquidGlassShapesAdaptor>(this);
+    if (!QDBusConnection::sessionBus().registerObject(ShapesPath, m_dbus.get(), QDBusConnection::ExportScriptableSlots)) {
+        qCWarning(LIQUIDGLASS) << "Could not register" << ShapesPath << "on D-Bus";
+    }
 
     reconfigure(ReconfigureAll);
 
@@ -87,6 +164,9 @@ LiquidGlassEffect::LiquidGlassEffect()
 
 LiquidGlassEffect::~LiquidGlassEffect()
 {
+    if (m_dbus) {
+        QDBusConnection::sessionBus().unregisterObject(ShapesPath);
+    }
     // Never leave a dock hidden behind when the effect is unloaded.
     for (auto &[w, data] : m_windows) {
         if (data.hiddenByUs && w->window()) {
@@ -245,10 +325,111 @@ std::optional<LiquidGlassEffect::GlassStyle> LiquidGlassEffect::styleFromCaption
     return style;
 }
 
+const LiquidGlassEffect::ShapeClient *LiquidGlassEffect::shapeClientFor(EffectWindow *w) const
+{
+    if (m_shapeClients.empty()) {
+        return nullptr;
+    }
+    const pid_t pid = w->pid();
+    for (const ShapeClient &client : m_shapeClients) {
+        if (client.pid == pid && !client.rects.isEmpty()
+            && (client.windowClass.isEmpty() || w->windowClass().contains(client.windowClass, Qt::CaseInsensitive))) {
+            return &client;
+        }
+    }
+    return nullptr;
+}
+
+RectF LiquidGlassEffect::effectRect(EffectWindow *w, const GlassStyle &style) const
+{
+    if (!style.shaped) {
+        return glassRect(w, style);
+    }
+    const ShapeClient *client = shapeClientFor(w);
+    if (!client) {
+        return RectF();
+    }
+    RectF bounds;
+    for (const RectF &rect : client->rects) {
+        bounds = bounds.isEmpty() ? rect : bounds.united(rect);
+    }
+    // A pixel of slack for antialiasing.
+    return bounds.adjusted(-1, -1, 1, 1).intersected(RectF(0, 0, w->width(), w->height()));
+}
+
+void LiquidGlassEffect::setShapes(const QString &busName, pid_t pid, const QString &windowClass, const QString &style, const QList<double> &shapes, double smoothness, double opacity)
+{
+    auto it = std::find_if(m_shapeClients.begin(), m_shapeClients.end(), [&](const ShapeClient &c) {
+        return c.busName == busName && c.windowClass == windowClass;
+    });
+    if (shapes.size() < 5) {
+        if (it != m_shapeClients.end()) {
+            m_shapeClients.erase(it);
+        }
+    } else {
+        if (it == m_shapeClients.end()) {
+            m_shapeClients.push_back(ShapeClient{.busName = busName, .pid = pid, .windowClass = windowClass});
+            it = std::prev(m_shapeClients.end());
+        }
+        ShapeClient &client = *it;
+        if (client.styleSpec != style || !client.style.shaped) {
+            client.styleSpec = style;
+            client.style = styleFromCaption(style.startsWith(QLatin1String("liquidglass")) ? style : QStringLiteral("liquidglass"))
+                               .value_or(GlassStyle());
+            client.style.shaped = true;
+            client.style.animation = GlassStyle::Animation::None; // the client animates its shapes itself
+            client.style.insetTop = 0;
+            client.style.insetBottom = 0;
+        }
+        client.rects.clear();
+        client.radii.clear();
+        for (qsizetype i = 0; i + 4 < shapes.size() && client.rects.size() < MaxShapes; i += 5) {
+            const RectF rect(shapes[i], shapes[i + 1], shapes[i + 2], shapes[i + 3]);
+            if (!std::isfinite(shapes[i]) || !std::isfinite(shapes[i + 1]) || rect.width() <= 0.5 || rect.height() <= 0.5) {
+                continue;
+            }
+            client.rects.append(rect);
+            client.radii.append(std::isfinite(shapes[i + 4]) ? shapes[i + 4] : -1.0);
+        }
+        client.smoothness = std::isfinite(smoothness) ? std::clamp(smoothness, 0.0, 200.0) : 0.0;
+        client.opacity = std::isfinite(opacity) ? std::clamp(opacity, 0.0, 1.0) : 1.0;
+    }
+    const auto windows = effects->stackingOrder();
+    for (EffectWindow *w : windows) {
+        if (w->pid() == pid) {
+            updateWindow(w);
+        }
+    }
+}
+
+void LiquidGlassEffect::forgetShapeClient(const QString &busName)
+{
+    std::vector<pid_t> pids;
+    std::erase_if(m_shapeClients, [&](const ShapeClient &c) {
+        if (c.busName == busName) {
+            pids.push_back(c.pid);
+            return true;
+        }
+        return false;
+    });
+    if (pids.empty()) {
+        return;
+    }
+    const auto windows = effects->stackingOrder();
+    for (EffectWindow *w : windows) {
+        if (std::ranges::find(pids, w->pid()) != pids.end()) {
+            updateWindow(w);
+        }
+    }
+}
+
 std::optional<LiquidGlassEffect::GlassStyle> LiquidGlassEffect::styleFor(EffectWindow *w) const
 {
     if (w->isDeleted() || w->isDesktop()) {
         return std::nullopt;
+    }
+    if (const ShapeClient *client = shapeClientFor(w)) {
+        return client->style;
     }
     if (auto style = styleFromCaption(w->caption())) {
         return style;
@@ -279,6 +460,11 @@ void LiquidGlassEffect::updateWindow(EffectWindow *w)
             data.item = std::make_unique<BackgroundEffectItem>(w->windowItem());
             qCInfo(LIQUIDGLASS) << "Applying liquid glass to" << w->caption() << w->windowClass();
         }
+        if (isNew && data.style.shaped) {
+            // The client animates its own shapes in and out; keep KWin's fade and scale away.
+            w->setData(WindowAddedGrabRole, QVariant::fromValue(static_cast<void *>(this)));
+            w->setData(WindowClosedGrabRole, QVariant::fromValue(static_cast<void *>(this)));
+        }
         if (isNew) {
             data.added = Clock::now();
             if (data.style.animation != GlassStyle::Animation::None) {
@@ -291,7 +477,7 @@ void LiquidGlassEffect::updateWindow(EffectWindow *w)
             }
         }
         // All refraction samples stay inside the window, so the effect area is the window itself.
-        data.item->setEffectBoundingRect(glassRect(w, data.style));
+        data.item->setEffectBoundingRect(effectRect(w, data.style));
         w->addRepaintFull();
     } else if (auto it = m_windows.find(w); it != m_windows.end()) {
         if (it->second.hiddenByUs && w->window()) {
@@ -939,9 +1125,23 @@ void LiquidGlassEffect::paintGlass(const RenderTarget &renderTarget, const Rende
         return;
     }
 
+    const ShapeClient *client = info.style.shaped ? shapeClientFor(w) : nullptr;
+    if (info.style.shaped && (!client || client->opacity <= 0.0)) {
+        return;
+    }
+
     // Parts of the glass that actually need painting this frame, in device pixels relative to the window.
     QList<RectF> effectiveShape;
-    const RectF localDeviceRect(0, 0, scaledBackgroundRect.width(), scaledBackgroundRect.height());
+    RectF localDeviceRect(0, 0, scaledBackgroundRect.width(), scaledBackgroundRect.height());
+    if (client) {
+        // Only the area the shapes cover (the rest of a shaped window is clear).
+        const RectF bounds = effectRect(w, info.style);
+        localDeviceRect = localDeviceRect.intersected(RectF(bounds.x() * scale, bounds.y() * scale, bounds.width() * scale, bounds.height() * scale)
+                                                          .adjusted(-1, -1, 1, 1));
+        if (localDeviceRect.isEmpty()) {
+            return;
+        }
+    }
     if (deviceRegion != Region::infinite()) {
         for (const Rect &clip : deviceRegion.rects()) {
             const RectF r = RectF(clip.translated(-deviceBackgroundRect.topLeft())).intersected(localDeviceRect);
@@ -1045,7 +1245,34 @@ void LiquidGlassEffect::paintGlass(const RenderTarget &renderTarget, const Rende
     m_shader->setUniform(m_loc.saturation, float(style.saturation));
     m_shader->setUniform(m_loc.tint, QVector4D(style.tint.redF(), style.tint.greenF(), style.tint.blueF(), style.tint.alphaF()));
     m_shader->setUniform(m_loc.highlight, float(style.highlight));
-    m_shader->setUniform(m_loc.opacity, float(w->opacity() * data.opacity()));
+    m_shader->setUniform(m_loc.opacity, float(w->opacity() * data.opacity() * (client ? client->opacity : 1.0)));
+
+    // Shaped glass: the client's boxes (centre, half size) in device px, melted together.
+    std::array<float, MaxShapes * 4> boxes{};
+    std::array<float, MaxShapes> radii{};
+    int count = 0;
+    if (client) {
+        for (qsizetype i = 0; i < client->rects.size() && count < MaxShapes; ++i) {
+            const RectF &r = client->rects[i];
+            const float hw = r.width() * scale * 0.5f;
+            const float hh = r.height() * scale * 0.5f;
+            boxes[count * 4 + 0] = r.x() * scale + hw;
+            boxes[count * 4 + 1] = r.y() * scale + hh;
+            boxes[count * 4 + 2] = hw;
+            boxes[count * 4 + 3] = hh;
+            const qreal wanted = client->radii[i];
+            radii[count] = wanted < 0 ? std::min(hw, hh) : std::min<float>(wanted * scale, std::min(hw, hh));
+            ++count;
+        }
+    }
+    if (m_loc.shapeCount >= 0) {
+        m_shader->setUniform(m_loc.shapeCount, count);
+    }
+    if (count > 0) {
+        glUniform4fv(m_loc.shapes, count, boxes.data());
+        glUniform1fv(m_loc.shapeRadius, count, radii.data());
+        m_shader->setUniform(m_loc.smoothness, float(client->smoothness * scale));
+    }
 
     render.texture->bind();
 
