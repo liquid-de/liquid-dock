@@ -11,6 +11,8 @@
 
 #include <QWindow>
 
+#include <KConfigWatcher>
+
 class QMenu;
 
 
@@ -30,11 +32,15 @@ class DockBackend : public QObject
     /// True while a menu from showMenu() is open.
     Q_PROPERTY(bool menuOpen READ menuOpen NOTIFY menuOpenChanged)
 
+    /// Full-size icon size in pixels, from [Dock] IconSize in liquidshellrc (followed live).
+    Q_PROPERTY(int iconSize READ iconSize NOTIFY iconSizeChanged)
+
 public:
     explicit DockBackend(QObject *parent = nullptr);
     ~DockBackend() override;
 
     bool menuOpen() const;
+    int iconSize() const;
 
     /// Shows a native menu (QMenu, drawn by the user's widget style like every other menu in
     /// Plasma) with its bottom-left corner at `scenePosition` in `item`'s window. Entries:
@@ -78,10 +84,14 @@ public:
 Q_SIGNALS:
     void menuTriggered(const QString &id);
     void menuOpenChanged();
+    void iconSizeChanged();
 
 private:
     void setMenuOpen(bool open);
+    void readSettings();
 
     QPointer<QMenu> m_menu;
     bool m_menuOpen = false;
+    int m_iconSize = 64;
+    KConfigWatcher::Ptr m_watcher;
 };

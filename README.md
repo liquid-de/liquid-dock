@@ -109,6 +109,8 @@ sudo xargs rm < build/install_manifest.txt
 
 Pinned apps are kept in `~/.config/liquid-dock/liquid-dock.conf` (`[Dock] launchers=`).
 Without that file the dock pins Scouter, Liquid Settings, Konsole and Firefox.
+The dock's size is set in Liquid Settings → Desktop & Dock → Size (`[Dock] IconSize=` in
+`~/.config/liquidshellrc`, 32–128 px icons, 64 by default); the dock follows it live.
 
 ## Try it in a nested session first
 

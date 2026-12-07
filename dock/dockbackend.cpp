@@ -6,6 +6,9 @@
 #include "dockbackend.h"
 
 #include <KApplicationTrader>
+#include <KConfigGroup>
+#include <KConfigWatcher>
+#include <KSharedConfig>
 #include <KDesktopFile>
 #include <KIO/ApplicationLauncherJob>
 #include <KIO/CommandLauncherJob>
@@ -22,6 +25,7 @@
 #include <LayerShellQt/Window>
 
 #include <QAction>
+#include <algorithm>
 #include <QFileInfo>
 #include <QLoggingCategory>
 #include <QMenu>
@@ -114,9 +118,39 @@ QVariantMap entry(const QString &kind, const QString &text = {}, const QString &
 
 } // namespace
 
+// The dock's settings, written by Liquid Settings (Desktop & Dock) with KConfig::Notify.
+// [Dock] IconSize: full-size icons in pixels; the dock's height follows (icon plus padding).
+// Keep the range and default in step with Liquid Settings (src/pages/liquidshell/dock.cpp).
+static KSharedConfig::Ptr shellConfig()
+{
+    return KSharedConfig::openConfig(QStringLiteral("liquidshellrc"), KConfig::NoGlobals);
+}
+
 DockBackend::DockBackend(QObject *parent)
     : QObject(parent)
 {
+    readSettings();
+    m_watcher = KConfigWatcher::create(shellConfig());
+    // The watcher re-reads the file before telling us.
+    connect(m_watcher.data(), &KConfigWatcher::configChanged, this, [this](const KConfigGroup &group) {
+        if (group.name() == QLatin1String("Dock")) {
+            readSettings();
+        }
+    });
+}
+
+void DockBackend::readSettings()
+{
+    const int size = std::clamp(shellConfig()->group(QStringLiteral("Dock")).readEntry("IconSize", 64), 32, 128);
+    if (size != m_iconSize) {
+        m_iconSize = size;
+        Q_EMIT iconSizeChanged();
+    }
+}
+
+int DockBackend::iconSize() const
+{
+    return m_iconSize;
 }
 
 DockBackend::~DockBackend()

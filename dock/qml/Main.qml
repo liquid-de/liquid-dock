@@ -157,17 +157,20 @@ Window {
         // near the pointer add up to magnifyRoom * reach / pitch).
         readonly property real magnifyWidth: magnifyRoom * 2.6 * 64 / (64 + 21)
 
-        // Full-size icons, shrunk when they wouldn't fit the screen's width (as on macOS).
+        // Full-size icons (Liquid Settings → Desktop & Dock → Size, 64 by default), shrunk
+        // when they wouldn't fit the screen's width (as on macOS). Padding, gaps and the
+        // divider scale with them, so the dock's height follows the icon size.
         readonly property real screenWidth: window.screen ? window.screen.width : 1920
+        readonly property real unit: DockBackend.iconSize / 64
         readonly property real fit: {
-            const full = slotCount * (64 + 21) + 12 + 2 * 19;
+            const full = (slotCount * (64 + 21) + 12 + 2 * 19) * unit;
             const room = screenWidth - 2 * edgeGap - magnifyWidth;
             return Math.max(0.35, Math.min(1, room / full));
         }
-        readonly property int iconSize: Math.floor(64 * fit)
-        readonly property int padding: Math.round(19 * fit)
-        readonly property int gap: Math.round(21 * fit)
-        readonly property int dividerWidth: Math.round(12 * fit)
+        readonly property int iconSize: Math.floor(64 * unit * fit)
+        readonly property int padding: Math.round(19 * unit * fit)
+        readonly property int gap: Math.round(21 * unit * fit)
+        readonly property int dividerWidth: Math.round(12 * unit * fit)
 
         readonly property real maxScale: 1 + (magnifyRoom - 2) / iconSize
         readonly property real reach: iconSize * 2.6

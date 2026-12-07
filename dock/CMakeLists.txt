@@ -1,5 +1,5 @@
 find_package(Qt6 6.8 REQUIRED COMPONENTS Gui Widgets Qml Quick QuickControls2)
-find_package(KF6 REQUIRED COMPONENTS KIO Service CoreAddons)
+find_package(KF6 REQUIRED COMPONENTS KIO Service CoreAddons Config)
 find_package(PlasmaActivitiesStats REQUIRED)
 find_package(LayerShellQt REQUIRED)
 
@@ -30,6 +30,7 @@ target_link_libraries(liquid-dock PRIVATE
     KF6::KIOGui
     KF6::Service
     KF6::CoreAddons
+    KF6::ConfigCore
     Plasma::ActivitiesStats
     LayerShellQt::Interface
 )
