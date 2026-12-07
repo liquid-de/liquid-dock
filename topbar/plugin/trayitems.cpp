@@ -11,6 +11,7 @@
 #include <QDBusServiceWatcher>
 #include <QDBusVariant>
 #include <QDirIterator>
+#include <QFile>
 #include <QFileInfo>
 #include <QImage>
 #include <QPainter>
@@ -36,6 +37,32 @@ static KSharedConfig::Ptr shellConfig()
 static KConfigGroup trayGroup()
 {
     return shellConfig()->group(QStringLiteral("Tray"));
+}
+
+// Some tray libraries put the process ID in the Id (Go's systray: "systray_<pid>"), so the app
+// would be a new one on every launch. There the number is swapped for the program's name.
+// Liquid Settings does the same (src/pages/liquidshell/tray.cpp): keep the two alike.
+static QString trayId(const QString &id, uint pid, QString *pidPrefix = nullptr)
+{
+    const QString number = QString::number(pid);
+    if (pid == 0 || !id.endsWith(number) || (id.size() > number.size() && id.at(id.size() - number.size() - 1).isDigit())) {
+        return id;
+    }
+    QString program = QFileInfo(QFile::symLinkTarget(QStringLiteral("/proc/%1/exe").arg(pid))).fileName();
+    if (program.isEmpty()) {
+        QFile comm(QStringLiteral("/proc/%1/comm").arg(pid));
+        if (comm.open(QIODevice::ReadOnly)) {
+            program = QString::fromLocal8Bit(comm.readAll()).trimmed();
+        }
+    }
+    if (program.isEmpty()) {
+        return id;
+    }
+    const QString prefix = id.chopped(number.size());
+    if (pidPrefix) {
+        *pidPrefix = prefix;
+    }
+    return prefix + program;
 }
 
 // a(iiay): images as ARGB32 in network byte order. Takes the largest.
@@ -188,6 +215,7 @@ void StatusNotifierItems::itemRegistered(const QString &address)
     if (item.owner.isEmpty()) {
         item.owner = item.service;
     }
+    item.pid = bus.interface()->servicePid(item.owner).value();
     for (const char *signal : {"NewIcon", "NewAttentionIcon", "NewOverlayIcon", "NewTitle", "NewToolTip", "NewMenu"}) {
         bus.connect(item.service, item.path, s_itemInterface, QString::fromLatin1(signal), this, SLOT(itemChanged(QDBusMessage)));
     }
@@ -250,7 +278,8 @@ void StatusNotifierItems::readProperties(const QString &key)
         const QVariantMap p = reply.value();
         Item &item = m_items[row];
 
-        item.id = p.value(QStringLiteral("Id")).toString();
+        item.pidPrefix.clear();
+        item.id = trayId(p.value(QStringLiteral("Id")).toString(), item.pid, &item.pidPrefix);
         item.loaded = true;
         item.status = p.value(QStringLiteral("Status")).toString();
         item.itemIsMenu = p.value(QStringLiteral("ItemIsMenu")).toBool();
@@ -304,6 +333,7 @@ void StatusNotifierItems::remember(const Item &item, const QString &iconName, co
     if (item.id.isEmpty()) {
         return;
     }
+    forgetEarlierRuns(item);
     KConfigGroup known = trayGroup().group(QStringLiteral("Known"));
     const QStringList entry{item.title, iconName, iconThemePath};
     if (known.readEntry(item.id, QStringList()) == entry) {
@@ -311,6 +341,56 @@ void StatusNotifierItems::remember(const Item &item, const QString &iconName, co
     }
     known.writeEntry(item.id, entry);
     known.sync();
+}
+
+// Before trayId(), each launch of an app with a pid in its Id was remembered as its own app
+// ("systray_12128", "systray_24259", …). Those with this one's title become this one: hidden if
+// any was, in the Order where the first was.
+void StatusNotifierItems::forgetEarlierRuns(const Item &item)
+{
+    if (item.pidPrefix.isEmpty()) {
+        return;
+    }
+    KConfigGroup tray = trayGroup();
+    KConfigGroup known = tray.group(QStringLiteral("Known"));
+    QStringList earlier;
+    for (const QString &key : known.keyList()) {
+        if (!key.startsWith(item.pidPrefix) || key.size() == item.pidPrefix.size()) {
+            continue;
+        }
+        bool isNumber = false;
+        QStringView(key).mid(item.pidPrefix.size()).toULongLong(&isNumber);
+        if (isNumber && known.readEntry(key, QStringList()).value(0) == item.title) {
+            earlier.append(key);
+        }
+    }
+    if (earlier.isEmpty()) {
+        return;
+    }
+    for (const QString &key : std::as_const(earlier)) {
+        known.deleteEntry(key);
+    }
+    for (const char *name : {"Hidden", "Order"}) {
+        QStringList list = tray.readEntry(name, QStringList());
+        qsizetype at = -1;
+        for (const QString &key : std::as_const(earlier)) {
+            const qsizetype i = list.indexOf(key);
+            if (i >= 0 && (at < 0 || i < at)) {
+                at = i;
+            }
+        }
+        if (at < 0) {
+            continue;
+        }
+        list[at] = item.id;
+        for (qsizetype i = list.size() - 1; i >= 0; --i) {
+            if (i != at && (earlier.contains(list.at(i)) || list.at(i) == item.id)) {
+                list.removeAt(i);
+            }
+        }
+        tray.writeEntry(name, list, KConfig::Notify);
+    }
+    tray.sync();
 }
 
 int StatusNotifierItems::indexOf(const QString &key) const

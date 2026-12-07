@@ -24,7 +24,7 @@ class StatusNotifierItems : public QAbstractListModel
 public:
     enum Roles {
         KeyRole = Qt::UserRole + 1,
-        IdRole, // the item's own Id: stable across restarts, unlike the bus address in KeyRole
+        IdRole, // the item's Id, made stable across restarts (see trayId()), unlike the bus address in KeyRole
         LoadedRole, // properties have been read at least once
         TitleRole,
         SubtitleRole,
@@ -61,6 +61,8 @@ private:
         QString service;
         QString path;
         QString owner; // unique bus name, which signals come from
+        uint pid = 0;
+        QString pidPrefix; // for an Id made of a prefix and the pid: the prefix (see trayId())
         QString title;
         QString subtitle;
         QString status;
@@ -76,6 +78,7 @@ private:
     int indexOfSender(const QDBusMessage &message) const;
     void call(int row, const QString &method, const QVariantList &args);
     void remember(const Item &item, const QString &iconName, const QString &iconThemePath);
+    void forgetEarlierRuns(const Item &item);
 
     QList<Item> m_items;
     QString m_hostName;
