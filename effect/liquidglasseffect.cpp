@@ -525,6 +525,7 @@ void LiquidGlassEffect::slotWindowAdded(EffectWindow *w)
         for (auto signal : {&Window::activeChanged, &Window::maximizedChanged, &Window::fullScreenChanged, &Window::borderRadiusChanged}) {
             connect(window, signal, this, [this, window]() {
                 updateCornerRadius(window);
+                scheduleDodgeCheck();
             });
         }
         updateCornerRadius(window);
@@ -857,7 +858,7 @@ void LiquidGlassEffect::scheduleDodgeCheck()
     });
 }
 
-bool LiquidGlassEffect::overlapsDock(EffectWindow *dock) const
+bool LiquidGlassEffect::overlapsDock(EffectWindow *dock, bool coveringOnly) const
 {
     const RectF dockRect = glassRect(dock, m_windows.at(dock).style).translated(dock->frameGeometry().topLeft());
     const auto windows = effects->stackingOrder();
@@ -874,6 +875,9 @@ bool LiquidGlassEffect::overlapsDock(EffectWindow *dock) const
         if (m_dodgeIgnore.contains(w->caption())) {
             continue;
         }
+        if (coveringOnly && !(w->isFullScreen() || (w->window() && w->window()->maximizeMode() == MaximizeFull))) {
+            continue;
+        }
         if (w->frameGeometry().intersects(dockRect)) {
             qCDebug(LIQUIDGLASS) << "dock" << dockRect << "overlapped by" << w->caption() << w->frameGeometry();
             return true;
@@ -888,7 +892,9 @@ void LiquidGlassEffect::updateDodge()
         if (!data.style.dock || data.closing) {
             continue;
         }
-        const bool want = m_dodgeWindows && !data.revealed && overlapsDock(dock);
+        // With DodgeWindows off the dock still gets out of the way of a fullscreen or
+        // (Ctrl+)maximized window, like a macOS dock does.
+        const bool want = !data.revealed && overlapsDock(dock, !m_dodgeWindows);
         if (want == data.wantHidden) {
             continue;
         }
@@ -940,7 +946,7 @@ bool LiquidGlassEffect::keepsRevealed(EffectWindow *dock, const QPointF &pos) co
 
 void LiquidGlassEffect::slotMouseChanged(const QPointF &pos)
 {
-    if (!m_dodgeWindows || !m_revealOnEdge) {
+    if (!m_revealOnEdge) {
         return;
     }
     for (auto &[dock, data] : m_windows) {

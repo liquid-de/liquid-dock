@@ -175,7 +175,9 @@ private:
     void slotViewRemoved(RenderView *view);
     void scheduleDodgeCheck();
     void updateDodge();
-    bool overlapsDock(EffectWindow *dock) const;
+    // coveringOnly: count only fullscreen and (really) maximized windows, which hide the dock
+    // even when DodgeWindows is off.
+    bool overlapsDock(EffectWindow *dock, bool coveringOnly = false) const;
     void setDockHidden(EffectWindow *dock, WindowData &data, bool hidden);
     bool isAnimating(const WindowData &data) const;
     void slotMouseChanged(const QPointF &pos);

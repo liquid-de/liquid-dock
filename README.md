@@ -144,7 +144,7 @@ Optional, in `~/.config/kwinrc`, group `[Effect-liquidglass]`. Reload with
 | `Highlight` | 0.3 | Specular rim strength |
 | `ShapeInsetTop` | 80 | Top strip of the window that isn't glass (room for magnified and bouncing icons) |
 | `ShapeInsetBottom` | 0 | Bottom strip of the window that isn't glass |
-| `DodgeWindows` | true | Hide the dock while a normal window overlaps it |
+| `DodgeWindows` | true | Hide the dock while a normal window overlaps it (off: it still hides behind a fullscreen or maximized window) |
 | `DodgeIgnore` | *(empty)* | Window titles that never hide the dock |
 | `HideDuration` | 280 | Hide/show animation length in ms |
 | `RevealOnEdge` | true | Pointer at the bottom screen edge shows a hidden dock until the pointer leaves it |
