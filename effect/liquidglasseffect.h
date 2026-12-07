@@ -166,7 +166,9 @@ private:
     void windowMoved(EffectWindow *w, const RectF &oldGeometry);
     bool animating(const WindowData &data, Clock::time_point now) const;
     // Offset and opacity of a window's open/close/move animation right now.
-    void animationState(EffectWindow *w, const WindowData &data, Clock::time_point now, QPointF *offset, qreal *opacity) const;
+    void animationState(EffectWindow *w, const WindowData &data, Clock::time_point now, QPointF *offset, qreal *opacity, qreal *scale = nullptr) const;
+    // How long a window's open animation runs.
+    std::chrono::milliseconds appearDuration(const WindowData &data) const;
     void updateWindow(EffectWindow *w);
     void slotWindowAdded(EffectWindow *w);
     void slotWindowDeleted(EffectWindow *w);
@@ -220,6 +222,9 @@ private:
     QString m_matchDockClass;
     GlassStyle m_dockStyle; // the dock's glass, and that of windows matched by caption or class
     std::chrono::milliseconds m_popupDuration{200};
+    // Popups grow out of the bar on a spring (with a hint of overshoot) instead of only fading in.
+    bool m_popupSpring = true;
+    std::chrono::milliseconds m_popupSpringDuration{380};
     std::chrono::milliseconds m_notificationDuration{420};
     bool m_dodgeWindows = true;
     QStringList m_dodgeIgnore; // window captions that never hide the dock (e.g. a fake wallpaper)

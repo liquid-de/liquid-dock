@@ -205,6 +205,8 @@ void LiquidGlassEffect::reconfigure(ReconfigureFlags)
     m_dockStyle.dock = true;
     // Plain milliseconds, not scaled by Plasma's animation speed: these are part of the look.
     m_popupDuration = std::chrono::milliseconds(std::max(1, cfg.readEntry("PopupAnimationDuration", 200)));
+    m_popupSpring = cfg.readEntry("PopupSpring", true);
+    m_popupSpringDuration = std::chrono::milliseconds(std::max(1, cfg.readEntry("PopupSpringDuration", 380)));
     m_notificationDuration = std::chrono::milliseconds(std::max(1, cfg.readEntry("NotificationAnimationDuration", 420)));
     m_dodgeWindows = cfg.readEntry("DodgeWindows", true);
     m_dodgeIgnore = cfg.readEntry("DodgeIgnore", QStringList());
@@ -573,18 +575,40 @@ void LiquidGlassEffect::windowMoved(EffectWindow *w, const RectF &oldGeometry)
 
 static qreal easeOutCubic(qreal t);
 
+std::chrono::milliseconds LiquidGlassEffect::appearDuration(const WindowData &data) const
+{
+    if (data.style.animation == GlassStyle::Animation::Notification) {
+        return m_notificationDuration;
+    }
+    return m_popupSpring ? m_popupSpringDuration : m_popupDuration;
+}
+
+// An underdamped spring from `from` to 1, t seconds in, settled (to 1%) after `settle` seconds:
+// the same feel as Beacon's pill (a slight overshoot, then rest).
+static qreal springValue(qreal from, qreal t, qreal settle)
+{
+    constexpr qreal zeta = 0.62; // damping ratio: ~1% overshoot for a 12% start
+    const qreal omega = 4.6 / (zeta * std::max(settle, 0.01));
+    const qreal omegaD = omega * std::sqrt(1 - zeta * zeta);
+    const qreal decay = std::exp(-zeta * omega * t);
+    return 1 - (1 - from) * decay * (std::cos(omegaD * t) + zeta * omega / omegaD * std::sin(omegaD * t));
+}
+
 bool LiquidGlassEffect::animating(const WindowData &data, Clock::time_point now) const
 {
     const auto duration = data.style.animation == GlassStyle::Animation::Notification ? m_notificationDuration : m_popupDuration;
-    return (data.appearing && now - data.appearStart < duration)
+    return (data.appearing && now - data.appearStart < appearDuration(data))
         || (data.moving && now - data.moveStart < duration)
         || data.closing;
 }
 
-void LiquidGlassEffect::animationState(EffectWindow *w, const WindowData &data, Clock::time_point now, QPointF *offset, qreal *opacity) const
+void LiquidGlassEffect::animationState(EffectWindow *w, const WindowData &data, Clock::time_point now, QPointF *offset, qreal *opacity, qreal *scale) const
 {
     *offset = QPointF();
     *opacity = 1.0;
+    if (scale) {
+        *scale = 1.0;
+    }
     if (data.style.animation == GlassStyle::Animation::None) {
         return;
     }
@@ -602,6 +626,12 @@ void LiquidGlassEffect::animationState(EffectWindow *w, const WindowData &data, 
         if (notification) {
             *offset = QPointF(slide * e, 0);
             *opacity = 1.0 - t;
+        } else if (m_popupSpring) {
+            // Sinks back into the bar a little as it fades.
+            if (scale) {
+                *scale = 1.0 - 0.05 * e;
+            }
+            *opacity = 1.0 - t;
         } else {
             *offset = QPointF(0, -4 * e);
             *opacity = 1.0 - t;
@@ -616,6 +646,14 @@ void LiquidGlassEffect::animationState(EffectWindow *w, const WindowData &data, 
             const qreal e = 1 + (c + 1) * std::pow(t - 1, 3) + c * std::pow(t - 1, 2);
             *offset = QPointF(slide * (1 - e), 0);
             *opacity = std::min(1.0, t * 2.5);
+        } else if (m_popupSpring) {
+            // Grows out of the bar: 88% to full size on a spring, quickly fading in.
+            const qreal seconds = std::chrono::duration<qreal>(now - data.appearStart).count();
+            const qreal settle = std::chrono::duration<qreal>(m_popupSpringDuration).count();
+            if (scale) {
+                *scale = data.appearing ? springValue(0.88, seconds, settle) : 1.0;
+            }
+            *opacity = std::min(1.0, seconds / 0.12);
         } else {
             const qreal e = easeOutCubic(t);
             *offset = QPointF(0, -8 * (1 - e));
@@ -1013,7 +1051,7 @@ void LiquidGlassEffect::postPaintScreen()
             repaint = true;
         }
         const auto duration = info.style.animation == GlassStyle::Animation::Notification ? m_notificationDuration : m_popupDuration;
-        if (info.appearing && now - info.appearStart >= duration) {
+        if (info.appearing && now - info.appearStart >= appearDuration(info)) {
             info.appearing = false;
         }
         if (info.moving && now - info.moveStart >= duration) {
@@ -1064,7 +1102,16 @@ bool LiquidGlassEffect::paintWindow(const RenderTarget &renderTarget, const Rend
     if (auto it = m_windows.find(w); it != m_windows.end() && it->second.style.animation != GlassStyle::Animation::None) {
         QPointF offset;
         qreal opacity;
-        animationState(w, it->second, Clock::now(), &offset, &opacity);
+        qreal scale;
+        animationState(w, it->second, Clock::now(), &offset, &opacity, &scale);
+        if (!qFuzzyCompare(scale, 1.0)) {
+            // KWin scales about the window's top-left; keep the glass's top centre in place, so the
+            // popup grows down out of the bar it opens from.
+            const RectF glass = glassRect(w, it->second.style);
+            data.setXScale(data.xScale() * scale);
+            data.setYScale(data.yScale() * scale);
+            data.translate((glass.x() + glass.width() / 2) * (1 - scale), glass.y() * (1 - scale));
+        }
         data.translate(offset.x(), offset.y());
         data.multiplyOpacity(opacity);
     }
@@ -1109,16 +1156,22 @@ bool LiquidGlassEffect::drawWindow(const RenderTarget &renderTarget, const Rende
 void LiquidGlassEffect::paintGlass(const RenderTarget &renderTarget, const RenderViewport &viewport, EffectWindow *w, WindowData &info, int mask, const Region &deviceRegion, const WindowPaintData &data)
 {
     Q_UNUSED(mask)
-    // Translation (our hide slide) is supported; scaling (e.g. open/close animations) is not yet.
-    if (!qFuzzyCompare(data.xScale(), 1.0) || !qFuzzyCompare(data.yScale(), 1.0)) {
-        return;
-    }
     if (data.opacity() * w->opacity() <= 0.0) {
         return;
     }
 
+    // The window may be drawn scaled (our popup spring, or another effect), about its top-left
+    // corner: the glass scales with it. Lengths that shape the material (radius, bezel…) follow
+    // the smaller of the two scales.
+    const qreal xs = data.xScale();
+    const qreal ys = data.yScale();
+    if (xs <= 0.01 || ys <= 0.01) {
+        return;
+    }
+    const qreal gs = std::min(xs, ys);
+
     const qreal scale = viewport.scale();
-    const Rect backgroundRect = RectF(w->pos().x() + data.xTranslation(), w->pos().y() + data.yTranslation(), w->width(), w->height()).rounded();
+    const Rect backgroundRect = RectF(w->pos().x() + data.xTranslation(), w->pos().y() + data.yTranslation(), w->width() * xs, w->height() * ys).rounded();
     const Rect deviceBackgroundRect = viewport.mapToDeviceCoordinates(backgroundRect).rounded();
     const Rect scaledBackgroundRect = backgroundRect.scaled(scale).rounded();
     if (backgroundRect.isEmpty()) {
@@ -1136,7 +1189,7 @@ void LiquidGlassEffect::paintGlass(const RenderTarget &renderTarget, const Rende
     if (client) {
         // Only the area the shapes cover (the rest of a shaped window is clear).
         const RectF bounds = effectRect(w, info.style);
-        localDeviceRect = localDeviceRect.intersected(RectF(bounds.x() * scale, bounds.y() * scale, bounds.width() * scale, bounds.height() * scale)
+        localDeviceRect = localDeviceRect.intersected(RectF(bounds.x() * xs * scale, bounds.y() * ys * scale, bounds.width() * xs * scale, bounds.height() * ys * scale)
                                                           .adjusted(-1, -1, 1, 1));
         if (localDeviceRect.isEmpty()) {
             return;
@@ -1228,9 +1281,9 @@ void LiquidGlassEffect::paintGlass(const RenderTarget &renderTarget, const Rende
     const GlassStyle &style = info.style;
     const RectF shape = glassRect(w, style);
     const float halfW = textureSize.width() * 0.5f;
-    const float halfH = shape.height() * scale * 0.5f;
-    const float centerY = shape.y() * scale + halfH;
-    const float radius = style.radius > 0 ? std::min<float>(style.radius * scale, std::min(halfW, halfH))
+    const float halfH = shape.height() * ys * scale * 0.5f;
+    const float centerY = shape.y() * ys * scale + halfH;
+    const float radius = style.radius > 0 ? std::min<float>(style.radius * gs * scale, std::min(halfW, halfH))
                                             : std::min(halfW, halfH);
 
     m_shader->setUniform(m_loc.mvp, projection);
@@ -1238,8 +1291,8 @@ void LiquidGlassEffect::paintGlass(const RenderTarget &renderTarget, const Rende
     m_shader->setUniform(m_loc.texSize, QVector2D(textureSize.width(), textureSize.height()));
     m_shader->setUniform(m_loc.radius, radius);
     m_shader->setUniform(m_loc.squircle, float(style.squircle));
-    m_shader->setUniform(m_loc.bezel, float(style.bezel * scale));
-    m_shader->setUniform(m_loc.refraction, float(style.refraction * scale));
+    m_shader->setUniform(m_loc.bezel, float(style.bezel * gs * scale));
+    m_shader->setUniform(m_loc.refraction, float(style.refraction * gs * scale));
     m_shader->setUniform(m_loc.aberration, float(style.aberration));
     m_shader->setUniform(m_loc.blurRadius, float(style.blurRadius * scale));
     m_shader->setUniform(m_loc.saturation, float(style.saturation));
@@ -1254,14 +1307,14 @@ void LiquidGlassEffect::paintGlass(const RenderTarget &renderTarget, const Rende
     if (client) {
         for (qsizetype i = 0; i < client->rects.size() && count < MaxShapes; ++i) {
             const RectF &r = client->rects[i];
-            const float hw = r.width() * scale * 0.5f;
-            const float hh = r.height() * scale * 0.5f;
-            boxes[count * 4 + 0] = r.x() * scale + hw;
-            boxes[count * 4 + 1] = r.y() * scale + hh;
+            const float hw = r.width() * xs * scale * 0.5f;
+            const float hh = r.height() * ys * scale * 0.5f;
+            boxes[count * 4 + 0] = r.x() * xs * scale + hw;
+            boxes[count * 4 + 1] = r.y() * ys * scale + hh;
             boxes[count * 4 + 2] = hw;
             boxes[count * 4 + 3] = hh;
             const qreal wanted = client->radii[i];
-            radii[count] = wanted < 0 ? std::min(hw, hh) : std::min<float>(wanted * scale, std::min(hw, hh));
+            radii[count] = wanted < 0 ? std::min(hw, hh) : std::min<float>(wanted * gs * scale, std::min(hw, hh));
             ++count;
         }
     }
@@ -1271,7 +1324,7 @@ void LiquidGlassEffect::paintGlass(const RenderTarget &renderTarget, const Rende
     if (count > 0) {
         glUniform4fv(m_loc.shapes, count, boxes.data());
         glUniform1fv(m_loc.shapeRadius, count, radii.data());
-        m_shader->setUniform(m_loc.smoothness, float(client->smoothness * scale));
+        m_shader->setUniform(m_loc.smoothness, float(client->smoothness * gs * scale));
     }
 
     render.texture->bind();
