@@ -93,12 +93,12 @@ private:
     {
         qreal radius = 46; // <= 0: fully rounded ends (pill)
         qreal squircle = 3; // corner superellipse exponent; 2 = circular
-        qreal bezel = 18;
-        qreal refraction = 12;
-        qreal aberration = 0.12;
-        qreal blurRadius = 1.0;
+        qreal bezel = 32;
+        qreal refraction = 21;
+        qreal aberration = 0.14;
+        qreal blurRadius = 1.6;
         qreal saturation = 1.08;
-        QColor tint = QColor(255, 255, 255, 10);
+        QColor tint = QColor(255, 255, 255, 16);
         qreal highlight = 0.3;
         qreal insetTop = 0; // transparent strip at the top that isn't glass
         qreal insetBottom = 0; // transparent strip at the bottom that isn't glass

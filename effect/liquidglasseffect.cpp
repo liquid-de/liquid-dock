@@ -193,12 +193,12 @@ void LiquidGlassEffect::reconfigure(ReconfigureFlags)
     m_matchDockClass = cfg.readEntry("MatchDockClass", QStringLiteral("liquid-dock"));
     m_dockStyle.radius = cfg.readEntry("CornerRadius", 46.0);
     m_dockStyle.squircle = std::clamp(cfg.readEntry("Squircle", 3.0), 2.0, 12.0);
-    m_dockStyle.bezel = cfg.readEntry("BezelWidth", 18.0);
-    m_dockStyle.refraction = cfg.readEntry("Refraction", 12.0);
-    m_dockStyle.aberration = cfg.readEntry("Aberration", 0.12);
-    m_dockStyle.blurRadius = cfg.readEntry("BlurRadius", 1.0);
+    m_dockStyle.bezel = cfg.readEntry("BezelWidth", 32.0);
+    m_dockStyle.refraction = cfg.readEntry("Refraction", 21.0);
+    m_dockStyle.aberration = cfg.readEntry("Aberration", 0.14);
+    m_dockStyle.blurRadius = cfg.readEntry("BlurRadius", 1.6);
     m_dockStyle.saturation = cfg.readEntry("Saturation", 1.08);
-    m_dockStyle.tint = cfg.readEntry("Tint", QColor(255, 255, 255, 10));
+    m_dockStyle.tint = cfg.readEntry("Tint", QColor(255, 255, 255, 16));
     m_dockStyle.highlight = cfg.readEntry("Highlight", 0.3);
     m_dockStyle.insetTop = std::max(0.0, cfg.readEntry("ShapeInsetTop", 80.0));
     m_dockStyle.insetBottom = std::max(0.0, cfg.readEntry("ShapeInsetBottom", 0.0));

@@ -135,12 +135,12 @@ Optional, in `~/.config/kwinrc`, group `[Effect-liquidglass]`. Reload with
 | `MatchClass` | *(empty)* | …or any window whose class contains this |
 | `CornerRadius` | 46 | Corner size in px (≤0 = pill) |
 | `Squircle` | 3 | Corner superellipse exponent (2 = circular, higher = boxier) |
-| `BezelWidth` | 18 | Width of the refracting rim in px |
-| `Refraction` | 12 | Max displacement at the rim in px |
-| `Aberration` | 0.12 | Colour fringing in the rim (0 = off) |
-| `BlurRadius` | 1.0 | Slight frosting in px |
+| `BezelWidth` | 32 | Width of the refracting rim in px |
+| `Refraction` | 21 | Max displacement at the rim in px |
+| `Aberration` | 0.14 | Colour fringing in the rim (0 = off) |
+| `BlurRadius` | 1.6 | Slight frosting in px |
 | `Saturation` | 1.08 | Backdrop saturation |
-| `Tint` | `255,255,255,10` | Tint colour, alpha = strength |
+| `Tint` | `255,255,255,16` | Tint colour, alpha = strength |
 | `Highlight` | 0.3 | Specular rim strength |
 | `ShapeInsetTop` | 80 | Top strip of the window that isn't glass (room for magnified and bouncing icons) |
 | `ShapeInsetBottom` | 0 | Bottom strip of the window that isn't glass |
