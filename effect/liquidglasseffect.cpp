@@ -12,7 +12,6 @@
 #include "core/renderviewport.h"
 #include "effect/effecthandler.h"
 #include "effect/effectwindow.h"
-#include "input.h"
 #include "opengl/eglcontext.h"
 #include "scene/backgroundeffectitem.h"
 #include "scene/windowitem.h"
@@ -690,8 +689,8 @@ void LiquidGlassEffect::slotViewRemoved(RenderView *view)
 // Like the green button on macOS: maximizing a window (title bar button, double-click, shortcut)
 // makes it fill the screen above the dock instead, so the dock stays in view. The window isn't
 // really maximized, so it keeps its rounded corners and shadow, and maximizing it again puts it
-// back where it was. With Ctrl held it's a real maximize: the window covers the dock, which then
-// hides.
+// back where it was. That's only with DodgeWindows off (the dock always shows): with it on, the
+// dock auto-hides anyway, so a maximize is left as KWin's own and covers the dock, which hides.
 //
 // Effects can't veto a maximize, so it's undone right after KWin starts it. Both changes happen
 // before KWin sends the app its next configure (they're batched), so the app only sees the end
@@ -770,8 +769,9 @@ void LiquidGlassEffect::fillOrRestore(Window *window)
         return;
     }
     const auto filled = m_filled.find(window);
-    if (input()->keyboardModifiers() & Qt::ControlModifier) {
-        // A real maximize. From a filled window, un-maximizing goes back to before the fill.
+    if (m_dodgeWindows) {
+        // The dock auto-hides: keep the real maximize. From a window filled while it didn't,
+        // un-maximizing goes back to before the fill.
         if (filled != m_filled.end()) {
             window->setGeometryRestore(filled->second);
             m_filled.erase(filled);
@@ -893,7 +893,7 @@ void LiquidGlassEffect::updateDodge()
             continue;
         }
         // With DodgeWindows off the dock still gets out of the way of a fullscreen or
-        // (Ctrl+)maximized window, like a macOS dock does.
+        // maximized window, like a macOS dock does.
         const bool want = !data.revealed && overlapsDock(dock, !m_dodgeWindows);
         if (want == data.wantHidden) {
             continue;

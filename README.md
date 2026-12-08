@@ -8,9 +8,10 @@ transparent top bar. Three parts:
 - **`effect/`: the `liquidglass` KWin effect.** It draws the glass behind the dock: a mostly
   clear squircle slab whose rim refracts the wallpaper, with a thin specular edge. It also slides
   the dock away while a window overlaps it, and brings it back while the pointer is at the bottom
-  screen edge or on the dock. Maximizing a window makes it fill the screen above the dock
-  instead, keeping its corners and shadow (maximize again to go back); with Ctrl held it's a
-  normal maximize that covers the dock. Wayland apps can't see what's behind them, so this
+  screen edge or on the dock. With the dock auto-hiding (`DodgeWindows`), maximizing a window
+  is a normal maximize that covers the dock; with auto-hide off, it fills the screen above the
+  dock instead, keeping the dock in view and the window's corners and shadow (maximize again to
+  go back). Wayland apps can't see what's behind them, so this
   part has to live in the compositor.
 - **`dock/`: the dock app (`liquid-dock`, C++ and QML).** It uses Plasma's task manager model,
   so it works with real apps:
@@ -156,7 +157,7 @@ Optional, in `~/.config/kwinrc`, group `[Effect-liquidglass]`. Reload with
 | `HideDuration` | 280 | Hide/show animation length in ms |
 | `RevealOnEdge` | true | Pointer at the bottom screen edge shows a hidden dock until the pointer leaves it |
 | `RevealHideDelay` | 400 | How long after the pointer leaves a revealed dock it hides again, in ms |
-| `FillOnMaximize` | true | Maximizing a window fills the area above the dock instead (Ctrl held: real maximize) |
+| `FillOnMaximize` | true | With `DodgeWindows` off, maximizing a window fills the area above the dock instead (with it on, maximize is always a real one) |
 | `FillGap` | 0 | Space between a filled window and the dock, in px |
 | `FillAnimationDuration` | 150 | Length of the fill animation in ms (0 = none) |
 | `PopupAnimationDuration` | 200 | Open/close animation of glass popups, in ms |

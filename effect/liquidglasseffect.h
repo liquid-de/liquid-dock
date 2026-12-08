@@ -235,8 +235,9 @@ private:
     bool m_revealOnEdge = true; // pointer at the bottom screen edge shows a dodged dock
     QTimer m_revealEndTimer; // hides a revealed dock again once the pointer has left it
 
-    // Maximize above the dock: a plain maximize makes the window fill the area above the dock
-    // instead (not maximized, so it keeps its corners and shadow); Ctrl held = a real maximize.
+    // Maximize above the dock: with DodgeWindows off, a maximize makes the window fill the area
+    // above the dock instead (not maximized, so it keeps its corners and shadow). With it on,
+    // maximizing is left alone: the window covers the dock, which hides.
     bool m_fillOnMaximize = true;
     qreal m_fillGap = 0; // space between a filled window and the dock's glass
     bool m_adjustingMaximize = false;
