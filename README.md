@@ -46,6 +46,11 @@ transparent top bar. Three parts:
   - status icons with popups: system updates from cachy-update/arch-update (a dot when some are waiting, with
     Update Now; the bar also checks hourly), Bluetooth, sound (volume, output device) and network (Wi-Fi
     networks or Ethernet);
+  - the battery: a symbol whose fill follows the charge, and a popup with the charge, time left,
+    power draw and battery health, and the power mode (Power Saver, Balanced, Performance) from
+    power-profiles-daemon. Shown by default only on machines with a battery; on others, turning
+    it on shows a bolt with just the power mode. Liquid Settings' Tray Icons page turns it and the
+    percentage beside it on or off (`ShowBattery`, `ShowBatteryPercentage` in `[Tray]`);
   - TideDrop, when [tidedropd](https://github.com/liquid-de/tidedrop) is installed: a clipboard
     shared with your other devices (including an iPhone), end-to-end encrypted through your own
     server. The droplet's popup has the Sync switch, recent items (click to copy), transfers,
@@ -205,4 +210,3 @@ for a frosted backdrop: the glass is drawn over it.
   Wayland) show only their name.
 - Top bar: Plasma's network, sound, Bluetooth, brightness, media and notification modules
   aren't stable APIs, so a Plasma update can break a popup. Check after Plasma updates.
-- Top bar: there's no battery item yet.

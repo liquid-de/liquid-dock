@@ -17,6 +17,7 @@ target_sources(liquidshellplugin PRIVATE
     appearance.cpp appearance.h
     applications.cpp applications.h
     tidedropsource.cpp tidedropsource.h
+    powersource.cpp powersource.h
 )
 target_link_libraries(liquidshellplugin PRIVATE
     Qt6::Core Qt6::Gui Qt6::Widgets Qt6::DBus Qt6::Qml Qt6::Quick KF6::WindowSystem KF6::KIOGui KF6::Service KF6::ConfigCore PW::LibNotificationManager Plasma::Plasma)

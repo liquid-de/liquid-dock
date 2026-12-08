@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// Status icons on the right: other apps' tray icons, updates, TideDrop, Bluetooth, audio, network and the Control Center.
+// Status icons on the right: other apps' tray icons, updates, TideDrop, Bluetooth, audio, network,
+// battery and the Control Center.
 import QtQuick
 import QtQuick.Layouts
 import org.kde.liquidshell
@@ -40,6 +41,10 @@ RowLayout {
         bar: status.bar
     }
     NetworkButton {
+        Layout.fillHeight: true
+        bar: status.bar
+    }
+    BatteryButton {
         Layout.fillHeight: true
         bar: status.bar
     }

@@ -29,6 +29,8 @@ plasma_add_applet(org.kde.liquidshell.topbar
         UpdatesButton.qml
         TrayButton.qml
         TideDropButton.qml
+        BatteryButton.qml
+        BatteryIcon.qml
         ControlCenterButton.qml
         NotificationCard.qml
     GENERATE_CONTAINMENT_CLASS
