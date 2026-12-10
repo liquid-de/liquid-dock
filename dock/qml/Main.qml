@@ -155,22 +155,25 @@ Window {
         readonly property int headroom: magnifyRoom + bounceHeight
         // Magnification widens the dock by about this much at most (the cos² bumps of the icons
         // near the pointer add up to magnifyRoom * reach / pitch).
-        readonly property real magnifyWidth: magnifyRoom * 2.6 * 64 / (64 + 21)
+        readonly property real magnifyWidth: magnifyRoom * 2.6 * 64 / (64 + 10)
 
         // Full-size icons (Liquid Settings → Desktop & Dock → Size, 64 by default), shrunk
         // when they wouldn't fit the screen's width (as on macOS). Padding, gaps and the
         // divider scale with them, so the dock's height follows the icon size.
+        // Theme icons fill about 87.5% of their square (WhiteSur's grid, and LiquidGlass pads its
+        // icons to match), so with these the visible padding and gaps are about a third of an
+        // icon's width, like the macOS 26 dock.
         readonly property real screenWidth: window.screen ? window.screen.width : 1920
         readonly property real unit: DockBackend.iconSize / 64
         readonly property real fit: {
-            const full = (slotCount * (64 + 21) + 12 + 2 * 19) * unit;
+            const full = (slotCount * (64 + 10) + 18 + 2 * 13) * unit;
             const room = screenWidth - 2 * edgeGap - magnifyWidth;
             return Math.max(0.35, Math.min(1, room / full));
         }
         readonly property int iconSize: Math.floor(64 * unit * fit)
-        readonly property int padding: Math.round(19 * unit * fit)
-        readonly property int gap: Math.round(21 * unit * fit)
-        readonly property int dividerWidth: Math.round(12 * unit * fit)
+        readonly property int padding: Math.round(13 * unit * fit)
+        readonly property int gap: Math.round(10 * unit * fit)
+        readonly property int dividerWidth: Math.round(18 * unit * fit)
 
         readonly property real maxScale: 1 + (magnifyRoom - 2) / iconSize
         readonly property real reach: iconSize * 2.6

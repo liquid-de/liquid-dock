@@ -141,15 +141,15 @@ Optional, in `~/.config/kwinrc`, group `[Effect-liquidglass]`. Reload with
 | `MatchDockClass` | `liquid-dock` | Dock-type (layer-shell) windows whose class contains this get glass |
 | `MatchCaption` | *(empty)* | …or windows with exactly this title |
 | `MatchClass` | *(empty)* | …or any window whose class contains this |
-| `CornerRadius` | 46 | Corner size in px (≤0 = pill) |
-| `Squircle` | 3 | Corner superellipse exponent (2 = circular, higher = boxier) |
-| `BezelWidth` | 32 | Width of the refracting rim in px |
-| `Refraction` | 21 | Max displacement at the rim in px |
-| `Aberration` | 0.14 | Colour fringing in the rim (0 = off) |
-| `BlurRadius` | 1.6 | Slight frosting in px |
-| `Saturation` | 1.08 | Backdrop saturation |
-| `Tint` | `255,255,255,16` | Tint colour, alpha = strength |
-| `Highlight` | 0.3 | Specular rim strength |
+| `CornerRadius` | 30 | Corner size in px (≤0 = pill); 30 suits the default 64 px icons, scale it with `IconSize` |
+| `Squircle` | 2 | Corner superellipse exponent (2 = circular, higher = boxier) |
+| `BezelWidth` | 16 | Width of the refracting rim in px |
+| `Refraction` | 16 | Max displacement at the rim in px; as large as `BezelWidth`, the rim stretches the backdrop just inside the edge (lines crossing the edge bend), like macOS |
+| `Aberration` | 0.05 | Colour fringing in the rim (0 = off) |
+| `BlurRadius` | 4 | Frosting (blur of the backdrop) in px |
+| `Saturation` | 1.1 | Backdrop saturation |
+| `Tint` | `126,136,165,90` | Tint colour, alpha = strength (a cool grey that lifts dark backdrops and calms light ones, like macOS) |
+| `Highlight` | 1 | Edge strength: a bright hairline and glow on the top and bottom edges, a dark hairline on the sides (1 = macOS 26 dock) |
 | `ShapeInsetTop` | 80 | Top strip of the window that isn't glass (room for magnified and bouncing icons) |
 | `ShapeInsetBottom` | 0 | Bottom strip of the window that isn't glass |
 | `DodgeWindows` | true | Hide the dock while a normal window overlaps it (off: it still hides behind a fullscreen or maximized window) |

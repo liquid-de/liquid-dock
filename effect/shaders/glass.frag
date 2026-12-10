@@ -88,6 +88,8 @@ vec3 sampleAt(vec2 p)
     return texture(texUnit, toUv(clampInside(p))).rgb;
 }
 
+// Frosting: a 13-tap disc (the centre and two rotated rings of six), so larger radii blur
+// smoothly instead of showing copies of the backdrop.
 vec3 sampleSoft(vec2 p)
 {
     if (blurRadius <= 0.01) {
@@ -95,11 +97,12 @@ vec3 sampleSoft(vec2 p)
     }
     float r = blurRadius;
     vec3 c = sampleAt(p) * 2.0;
-    c += sampleAt(p + vec2( r,  r));
-    c += sampleAt(p + vec2(-r,  r));
-    c += sampleAt(p + vec2( r, -r));
-    c += sampleAt(p + vec2(-r, -r));
-    return c / 6.0;
+    for (int i = 0; i < 6; ++i) {
+        float a = float(i) * 1.0471976;
+        c += 1.5 * sampleAt(p + 0.5 * r * vec2(cos(a), sin(a)));
+        c += sampleAt(p + r * vec2(cos(a + 0.5236), sin(a + 0.5236)));
+    }
+    return c / 17.0;
 }
 
 float luminance(vec3 c)
@@ -172,19 +175,23 @@ void main(void)
         col = textTone > 0.0 ? col * s : 1.0 - (1.0 - col) * s;
     }
 
-    // Specular rim: a thin, soft line of light, a bit stronger where the edge faces the light
-    // (top-left) and fainter on the opposite side. Blended towards white rather than added,
-    // so it never blows out over bright backgrounds.
-    vec2 lightDir = normalize(vec2(-0.6, -1.0));
-    float rimFalloff = exp(-t / max(bezel * 0.07, 0.5));            // ~1-2px wide
-    float facing = 0.35 + 0.65 * pow(max(dot(n, lightDir), 0.0), 2.0)
-                 + 0.3 * pow(max(dot(n, -lightDir), 0.0), 2.0);
-    float stroke = 1.0 - smoothstep(0.0, 1.0, t);                    // hairline at the very edge
-    float rim = clamp(highlight * (facing * rimFalloff * 0.6 + stroke * 0.35), 0.0, 1.0);
-    col = mix(col, vec3(1.0), rim);
+    // Edge, like the macOS 26 dock's: light catches the glass where its edge runs horizontally
+    // (top and bottom alike) as a bright hairline with a faint glow a few pixels into the glass,
+    // and the edge seen side-on (left and right) reads as a dark hairline. Corners blend from one
+    // to the other. Blended towards white or black, so it never blows out. Highlight 1 is the
+    // reference strength; lengths are device pixels, the edge stays a hairline at any size.
+    float ny = n.y * n.y;                                           // 1 on top/bottom edges
+    float nx = n.x * n.x;                                           // 1 on the sides
+    float line1 = 1.0 - smoothstep(0.0, 1.0, t);                    // the outermost pixel
+    float line2 = 1.0 - smoothstep(1.0, 2.0, t);                    // and the one inside it
+    float glow = exp(-t / 3.5);                                     // ~8 px inner glow
+    float light = highlight * ny * (0.50 * line1 + 0.10 * line2 + 0.10 * glow);
+    float dark = highlight * nx * 0.80 * line1;
+    col = mix(col, vec3(1.0), clamp(light, 0.0, 1.0));
+    col = col * (1.0 - clamp(dark, 0.0, 0.9));
 
     // Very faint lift inside the bezel, like light caught in the glass.
-    col = mix(col, vec3(1.0), highlight * 0.03 * lens);
+    col = mix(col, vec3(1.0), highlight * 0.01 * lens);
 
     float a = coverage * opacity;
     fragColor = vec4(clamp(col, 0.0, 1.0) * a, a);
