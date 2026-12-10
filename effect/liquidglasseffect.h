@@ -102,6 +102,7 @@ private:
         qreal saturation = 1.08;
         QColor tint = QColor(255, 255, 255, 16);
         qreal highlight = 0.3;
+        qreal sideLight = 0; // 0: the side edges are a dark hairline (the dock); 1: lit like the top and bottom
         qreal insetTop = 0; // transparent strip at the top that isn't glass
         qreal insetBottom = 0; // transparent strip at the bottom that isn't glass
         // The window's text, so the glass keeps it readable over any backdrop (see glass.frag):
@@ -115,6 +116,9 @@ private:
         } animation = Animation::None;
         bool dock = false; // hides when windows overlap it, and maximized windows stop above it
         bool shaped = false; // drawn from a client's shapes (SetShapes) instead of the window rect
+        // Shapes from the window title (shapes=): the glass is these boxes, the rest is clear.
+        QList<RectF> titleRects; // window-local, logical px
+        QList<qreal> titleRadii; // logical px; < 0 = fully round
     };
 
     // Glass a client draws itself as a few shapes, set over D-Bus (see LiquidGlassShapesAdaptor).
@@ -222,6 +226,7 @@ private:
         int saturation = -1;
         int tint = -1;
         int highlight = -1;
+        int sideLight = -1;
         int opacity = -1;
         int shapes = -1;
         int shapeRadius = -1;

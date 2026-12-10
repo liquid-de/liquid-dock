@@ -5,11 +5,38 @@
 #include <QDBusMessage>
 #include <QDBusPendingCallWatcher>
 #include <QDBusPendingReply>
+#include <KConfigGroup>
+#include <KSharedConfig>
 
 Appearance::Appearance(QObject *parent)
     : QObject(parent)
 {
     checkGlass();
+    // The palette Plasma gives its shell doesn't always carry the scheme's colours, so read them.
+    m_watcher = KConfigWatcher::create(KSharedConfig::openConfig(QStringLiteral("kdeglobals")));
+    connect(m_watcher.data(), &KConfigWatcher::configChanged, this, [this](const KConfigGroup &group) {
+        if (group.name() == QLatin1String("General") || group.name() == QLatin1String("Colors:Selection")) {
+            readAccent();
+        }
+    });
+    readAccent();
+}
+
+void Appearance::readAccent()
+{
+    KSharedConfig::Ptr config = m_watcher->config();
+    config->reparseConfiguration();
+    QColor color = config->group(QStringLiteral("General")).readEntry("AccentColor", QColor());
+    if (!color.isValid()) {
+        color = config->group(QStringLiteral("Colors:Selection")).readEntry("BackgroundNormal", QColor());
+    }
+    if (!color.isValid()) {
+        color = QColor(10, 132, 255);
+    }
+    if (color != m_accent) {
+        m_accent = color;
+        Q_EMIT changed();
+    }
 }
 
 void Appearance::checkGlass()
@@ -46,7 +73,7 @@ QColor Appearance::tertiary() const
 
 QColor Appearance::accent() const
 {
-    return QColor(10, 132, 255);
+    return m_accent;
 }
 
 QColor Appearance::hover() const

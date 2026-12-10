@@ -131,6 +131,7 @@ LiquidGlassEffect::LiquidGlassEffect()
     m_loc.saturation = m_shader->uniformLocation("saturation");
     m_loc.tint = m_shader->uniformLocation("tint");
     m_loc.highlight = m_shader->uniformLocation("highlight");
+    m_loc.sideLight = m_shader->uniformLocation("sideLight");
     m_loc.opacity = m_shader->uniformLocation("opacity");
     m_loc.shapes = m_shader->uniformLocation("shapes");
     m_loc.shapeRadius = m_shader->uniformLocation("shapeRadius");
@@ -271,6 +272,10 @@ RectF LiquidGlassEffect::glassRect(EffectWindow *w, const GlassStyle &style)
 // out; contrast=0..1 moves that limit (default 0.25 for light text, the most the glass may
 // brighten to, and 0.80 for dark text, the least). Anything after the first space is ignored
 // (KWin may add " <2>" to repeated titles). Defaults suit small frosted panels.
+// shapes=x,y,w,h,r/x,y,w,h,r/... (window-local logical px, r < 0 = fully round, at most 8) makes
+// the glass those boxes instead of the window rect, each with its own edge; the rest of the window
+// is clear (a popup of separate glass tiles, with no panel behind them). sidelight=0..1: the side
+// edges are a dark hairline (0, the dock's look) or lit like the top and bottom (1, macOS's tiles).
 std::optional<LiquidGlassEffect::GlassStyle> LiquidGlassEffect::styleFromCaption(const QString &caption) const
 {
     static const QString prefix = QStringLiteral("liquidglass");
@@ -317,6 +322,18 @@ std::optional<LiquidGlassEffect::GlassStyle> LiquidGlassEffect::styleFromCaption
             } else if (value == QLatin1String("dark")) {
                 style.textTone = -1;
             }
+        } else if (key == QLatin1String("shapes")) {
+            for (const QString &box : value.split(QLatin1Char('/'), Qt::SkipEmptyParts)) {
+                const QStringList v = box.split(QLatin1Char(','));
+                if (v.size() != 5 || style.titleRects.size() >= MaxShapes) {
+                    continue;
+                }
+                const RectF rect(v[0].toDouble(), v[1].toDouble(), v[2].toDouble(), v[3].toDouble());
+                if (rect.width() > 0.5 && rect.height() > 0.5) {
+                    style.titleRects.append(rect);
+                    style.titleRadii.append(v[4].toDouble());
+                }
+            }
         } else if (key == QLatin1String("anim")) {
             if (value == QLatin1String("popup")) {
                 style.animation = GlassStyle::Animation::Popup;
@@ -345,6 +362,8 @@ std::optional<LiquidGlassEffect::GlassStyle> LiquidGlassEffect::styleFromCaption
             style.insetTop = std::max<qreal>(0, number);
         } else if (key == QLatin1String("insetbottom")) {
             style.insetBottom = std::max<qreal>(0, number);
+        } else if (key == QLatin1String("sidelight")) {
+            style.sideLight = std::clamp<qreal>(number, 0.0, 1.0);
         } else if (key == QLatin1String("contrast")) {
             style.toneLimit = std::clamp<qreal>(number, 0.0, 1.0);
         }
@@ -372,15 +391,15 @@ const LiquidGlassEffect::ShapeClient *LiquidGlassEffect::shapeClientFor(EffectWi
 
 RectF LiquidGlassEffect::effectRect(EffectWindow *w, const GlassStyle &style) const
 {
-    if (!style.shaped) {
+    if (!style.shaped && style.titleRects.isEmpty()) {
         return glassRect(w, style);
     }
-    const ShapeClient *client = shapeClientFor(w);
-    if (!client) {
+    const ShapeClient *client = style.shaped ? shapeClientFor(w) : nullptr;
+    if (style.shaped && !client) {
         return RectF();
     }
     RectF bounds;
-    for (const RectF &rect : client->rects) {
+    for (const RectF &rect : client ? client->rects : style.titleRects) {
         bounds = bounds.isEmpty() ? rect : bounds.united(rect);
     }
     // A pixel of slack for antialiasing.
@@ -1334,7 +1353,10 @@ void LiquidGlassEffect::paintGlass(const RenderTarget &renderTarget, const Rende
     // Parts of the glass that actually need painting this frame, in device pixels relative to the window.
     QList<RectF> effectiveShape;
     RectF localDeviceRect(0, 0, scaledBackgroundRect.width(), scaledBackgroundRect.height());
-    if (client) {
+    // Shapes, from a client (SetShapes) or from the title (shapes=).
+    const QList<RectF> &shapeRects = client ? client->rects : info.style.titleRects;
+    const QList<qreal> &shapeRadii = client ? client->radii : info.style.titleRadii;
+    if (!shapeRects.isEmpty()) {
         // Only the area the shapes cover (the rest of a shaped window is clear).
         const RectF bounds = effectRect(w, info.style);
         localDeviceRect = localDeviceRect.intersected(RectF(bounds.x() * xs * scale, bounds.y() * ys * scale, bounds.width() * xs * scale, bounds.height() * ys * scale)
@@ -1490,6 +1512,7 @@ void LiquidGlassEffect::paintGlass(const RenderTarget &renderTarget, const Rende
     m_shader->setUniform(m_loc.saturation, float(style.saturation));
     m_shader->setUniform(m_loc.tint, QVector4D(style.tint.redF(), style.tint.greenF(), style.tint.blueF(), style.tint.alphaF()));
     m_shader->setUniform(m_loc.highlight, float(style.highlight));
+    m_shader->setUniform(m_loc.sideLight, float(style.sideLight));
     m_shader->setUniform(m_loc.opacity, float(w->opacity() * data.opacity() * (client ? client->opacity : 1.0)));
     // Readable text: average the backdrop over about 32 logical px (16 samples 8 px apart) and
     // keep it on the text's side of the limit, pulling towards a dark grey (light text) or an
@@ -1506,16 +1529,16 @@ void LiquidGlassEffect::paintGlass(const RenderTarget &renderTarget, const Rende
     std::array<float, MaxShapes * 4> boxes{};
     std::array<float, MaxShapes> radii{};
     int count = 0;
-    if (client) {
-        for (qsizetype i = 0; i < client->rects.size() && count < MaxShapes; ++i) {
-            const RectF &r = client->rects[i];
+    {
+        for (qsizetype i = 0; i < shapeRects.size() && count < MaxShapes; ++i) {
+            const RectF &r = shapeRects[i];
             const float hw = r.width() * xs * scale * 0.5f;
             const float hh = r.height() * ys * scale * 0.5f;
             boxes[count * 4 + 0] = r.x() * xs * scale + hw;
             boxes[count * 4 + 1] = r.y() * ys * scale + hh;
             boxes[count * 4 + 2] = hw;
             boxes[count * 4 + 3] = hh;
-            const qreal wanted = client->radii[i];
+            const qreal wanted = shapeRadii[i];
             radii[count] = wanted < 0 ? std::min(hw, hh) : std::min<float>(wanted * gs * scale, std::min(hw, hh));
             ++count;
         }
@@ -1526,7 +1549,7 @@ void LiquidGlassEffect::paintGlass(const RenderTarget &renderTarget, const Rende
     if (count > 0) {
         glUniform4fv(m_loc.shapes, count, boxes.data());
         glUniform1fv(m_loc.shapeRadius, count, radii.data());
-        m_shader->setUniform(m_loc.smoothness, float(client->smoothness * gs * scale));
+        m_shader->setUniform(m_loc.smoothness, float((client ? client->smoothness : 0.0) * gs * scale));
     }
 
     if (tone != 0) {

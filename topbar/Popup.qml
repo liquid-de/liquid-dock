@@ -24,6 +24,51 @@ PlasmaCore.Dialog {
     readonly property int gap: 6 // between the bar and the panel
     readonly property int padding: 10
 
+    // Separate glass tiles with no panel behind them, like macOS 26's Control Center: the
+    // liquidglass effect draws each visible GlassTile in the content as its own piece of glass,
+    // from shapes this popup puts in its window title (shapes=). Without the effect, the panel
+    // and the tiles are drawn as usual.
+    property bool tilesOnly: false
+    readonly property bool tileGlass: tilesOnly && Appearance.glassAvailable
+    property string tileShapes: ""
+
+    function collectTiles(item, out) {
+        for (const child of item.children) {
+            if (!child.visible) {
+                continue;
+            }
+            if (child.isGlassTile === true) {
+                out.push(child);
+            } else {
+                collectTiles(child, out);
+            }
+        }
+    }
+    // The tiles' boxes in window coordinates, "x,y,w,h,r/..." (the effect takes up to 8).
+    function updateTileShapes() {
+        const tiles = [];
+        collectTiles(column, tiles);
+        const parts = [];
+        for (const tile of tiles.slice(0, 8)) {
+            tile.effectGlass = tileGlass;
+            const p = tile.mapToItem(popup.mainItem, 0, 0);
+            parts.push([p.x, p.y, tile.width, tile.height, tile.radius].map(v => Math.round(v * 10) / 10).join(","));
+        }
+        const spec = parts.join("/");
+        if (spec !== tileShapes) {
+            tileShapes = spec;
+        }
+    }
+    // Tiles come and go (a player starts, brightness becomes available) and the layout settles
+    // after showing, so check a few times a second while open. Only a change touches the title.
+    readonly property Timer tileTimer: Timer {
+        interval: 200
+        repeat: true
+        triggeredOnStart: true
+        running: popup.visible && popup.tilesOnly
+        onTriggered: popup.updateTileShapes()
+    }
+
     // When it last closed, so the click on its own button that closed it doesn't reopen it.
     property double closedAt: 0
 
@@ -53,7 +98,16 @@ PlasmaCore.Dialog {
     // tint and highlight, as set for the dock), over the frosted backdrop that WindowBlur asks
     // KWin for. text=light: our text is light (Appearance), so the effect darkens the glass
     // wherever the backdrop would wash it out (a white window behind us), and only there.
-    title: "liquidglass;material=dock;text=light;radius=" + radius + ";squircle=" + squircle + ";insettop=" + gap + ";anim=popup"
+    // Clearer than the dock, like macOS 26's Control Center: no tint, more frosting and saturation,
+    // so the wallpaper's colour carries through, and the darkening for light text only starts over
+    // brighter backdrops (contrast=0.45) than the default.
+    // Tiles: the same glass, a touch lighter, with circular corners, and no glass at all until the
+    // tiles' places are known (rather than a panel for a moment).
+    title: !tileGlass
+        ? "liquidglass;material=dock;text=light;contrast=0.45;tint=255,255,255,0;saturation=1.35;blur=8;radius=" + radius + ";squircle=" + squircle + ";insettop=" + gap + ";anim=popup"
+        : tileShapes !== ""
+        ? "liquidglass;material=dock;text=light;contrast=0.6;tint=10,16,30,90;saturation=1.5;blur=8;squircle=2;sidelight=1;shapes=" + tileShapes + ";anim=popup"
+        : "Control Center"
 
     mainItem: Item {
         width: popup.contentWidth
@@ -84,6 +138,8 @@ PlasmaCore.Dialog {
     // Held in a property: a Dialog's children have to be items.
     readonly property WindowBlur blur: WindowBlur {
         window: popup
+        // The effect frosts separate tiles itself.
+        enabled: !popup.tileGlass
         rect: Qt.rect(0, popup.gap, popup.contentWidth, panel.height)
         radius: popup.radius
         squircle: popup.squircle

@@ -58,13 +58,11 @@ MouseArea {
         return date.toLocaleDateString(Qt.locale(), Locale.ShortFormat);
     }
 
-    Rectangle {
+    GlassTile {
         anchors.fill: parent
         visible: card.framed
         radius: 16
-        color: card.containsMouse ? Qt.tint(Appearance.tile, Appearance.hover) : Appearance.tile
-        border.width: 1
-        border.color: Appearance.separator
+        hovered: card.containsMouse
     }
 
     RowLayout {

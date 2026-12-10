@@ -64,13 +64,9 @@ BarButton {
 
     // --- Pieces ---------------------------------------------------------------------------------
 
-    // A rounded tile.
-    component Tile: Rectangle {
+    // A rounded tile of lighter glass.
+    component Tile: GlassTile {
         Layout.fillWidth: true
-        radius: 18
-        color: Appearance.tile
-        border.width: 1
-        border.color: Appearance.separator
     }
 
     // A round toggle with a title and a status line, for the network and Bluetooth tile.
@@ -135,12 +131,9 @@ BarButton {
         Layout.fillHeight: true
         hoverEnabled: true
 
-        Rectangle {
+        GlassTile {
             anchors.fill: parent
-            radius: 18
-            color: small.containsMouse ? Qt.tint(Appearance.tile, Appearance.hover) : Appearance.tile
-            border.width: 1
-            border.color: Appearance.separator
+            hovered: small.containsMouse
         }
         RowLayout {
             anchors.fill: parent
@@ -209,6 +202,7 @@ BarButton {
         id: popup
         anchorItem: cc
         contentWidth: 330
+        tilesOnly: true
         onVisibleChanged: cc.bar.dndCheckedAt = Date.now()
 
         GridLayout {
@@ -273,6 +267,7 @@ BarButton {
             // Display brightness: one slider per display that can be dimmed.
             Tile {
                 Layout.columnSpan: 2
+                radius: 22
                 visible: screenBrightness.isBrightnessAvailable
                 implicitHeight: displayColumn.implicitHeight + 20
 
@@ -303,6 +298,7 @@ BarButton {
                             }
                             PopupSlider {
                                 symbol: "sun"
+                                endSymbol: "sun"
                                 value: pressed ? value : brightness / Math.max(1, maxBrightness)
                                 onMoved: screenBrightness.setBrightness(displayName, Math.round(value * maxBrightness))
                             }
@@ -313,6 +309,7 @@ BarButton {
 
             // Volume.
             Tile {
+                radius: 22 // a rounded rectangle like macOS's Sound, not a pill
                 Layout.columnSpan: 2
                 implicitHeight: soundColumn.implicitHeight + 20
 
@@ -327,7 +324,8 @@ BarButton {
                     }
                     PopupSlider {
                         readonly property real level: cc.sink ? cc.sink.volume / PulseAudio.NormalVolume : 0
-                        symbol: !cc.sink || cc.sink.muted || level <= 0 ? "speaker-muted" : "speaker-1"
+                        symbol: !cc.sink || cc.sink.muted || level <= 0 ? "speaker-muted" : "speaker-0"
+                        endSymbol: "speaker-3"
                         enabled: !!cc.sink
                         value: pressed ? value : (cc.sink && !cc.sink.muted ? Math.min(1, level) : 0)
                         onMoved: {

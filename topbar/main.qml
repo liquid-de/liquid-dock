@@ -5,11 +5,13 @@
 import QtQuick
 import QtQuick.Effects
 import QtQuick.Layouts
+import QtQuick.Window
 import org.kde.plasma.plasmoid
 import org.kde.plasma.core as PlasmaCore
 import org.kde.taskmanager as TaskManager
 import org.kde.notificationmanager as NotificationManager
 import org.kde.liquidshell
+import org.kde.layershell 1.0 as LayerShell
 
 ContainmentItem {
     id: root
@@ -189,12 +191,40 @@ ContainmentItem {
     readonly property string activeMenuService: activeData(TaskManager.AbstractTasksModel.ApplicationMenuServiceName) || ""
     readonly property string activeMenuPath: activeData(TaskManager.AbstractTasksModel.ApplicationMenuObjectPath) || ""
 
-    // Black at 7.5 % at the top edge, fading out at the bottom.
-    Rectangle {
-        anchors.fill: parent
-        gradient: Gradient {
-            GradientStop { position: 0.0; color: Qt.rgba(0, 0, 0, 0.075) }
-            GradientStop { position: 1.0; color: Qt.rgba(0, 0, 0, 0) }
+    // The shadow behind the bar, as on macOS 26: black at about 24 % at the top edge, nearly flat
+    // over the bar, then easing out to nothing at about 2.2 times the bar's height (measured from
+    // a macOS screenshot over its wallpaper). It reaches below the bar, so it's its own surface
+    // on the bottom layer: above the wallpaper, under every window, and it takes no input. The
+    // bar itself draws no background.
+    Window {
+        id: barShadow
+        // The bar's own screen (Screen.name is the screen of the window this item is in).
+        screen: Qt.application.screens.find(s => s.name === root.Screen.name) ?? null
+        visible: screen !== null && root.height > 0
+        width: screen ? screen.width : 1
+        height: Math.max(1, Math.round(root.height * 2.2))
+        color: "transparent"
+        flags: Qt.FramelessWindowHint | Qt.WindowTransparentForInput | Qt.WindowDoesNotAcceptFocus
+
+        LayerShell.Window.scope: "liquidshell-bar-shadow"
+        LayerShell.Window.layer: LayerShell.Window.LayerBottom
+        LayerShell.Window.anchors: LayerShell.Window.AnchorTop | LayerShell.Window.AnchorLeft | LayerShell.Window.AnchorRight
+        LayerShell.Window.exclusionZone: -1
+        LayerShell.Window.keyboardInteractivity: LayerShell.Window.KeyboardInteractivityNone
+
+        Rectangle {
+            anchors.fill: parent
+            // Positions are fractions of 2.2 bar heights: 0.4, 0.7, 1.0, 1.3, 1.6 and 1.9 bars.
+            gradient: Gradient {
+                GradientStop { position: 0.0; color: Qt.rgba(0, 0, 0, 0.245) }
+                GradientStop { position: 0.182; color: Qt.rgba(0, 0, 0, 0.23) }
+                GradientStop { position: 0.318; color: Qt.rgba(0, 0, 0, 0.205) }
+                GradientStop { position: 0.455; color: Qt.rgba(0, 0, 0, 0.165) }
+                GradientStop { position: 0.591; color: Qt.rgba(0, 0, 0, 0.115) }
+                GradientStop { position: 0.727; color: Qt.rgba(0, 0, 0, 0.06) }
+                GradientStop { position: 0.864; color: Qt.rgba(0, 0, 0, 0.025) }
+                GradientStop { position: 1.0; color: Qt.rgba(0, 0, 0, 0) }
+            }
         }
     }
 

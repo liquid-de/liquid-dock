@@ -15,6 +15,7 @@ uniform float blurRadius;    // small frosting
 uniform float saturation;
 uniform vec4 tint;           // rgb + strength in a
 uniform float highlight;     // specular rim strength
+uniform float sideLight;     // 0: side edges are a dark hairline; 1: lit like top and bottom
 uniform float opacity;
 
 // Keeping text readable. toneTex is the backdrop shrunk to 1/8 (a box average, same orientation
@@ -177,16 +178,17 @@ void main(void)
 
     // Edge, like the macOS 26 dock's: light catches the glass where its edge runs horizontally
     // (top and bottom alike) as a bright hairline with a faint glow a few pixels into the glass,
-    // and the edge seen side-on (left and right) reads as a dark hairline. Corners blend from one
-    // to the other. Blended towards white or black, so it never blows out. Highlight 1 is the
+    // and the edge seen side-on (left and right) reads as a dark hairline, or with sideLight lit
+    // like the rest (macOS's Control Center tiles). Corners blend from one to the other. Blended towards white or black, so it never blows out. Highlight 1 is the
     // reference strength; lengths are device pixels, the edge stays a hairline at any size.
     float ny = n.y * n.y;                                           // 1 on top/bottom edges
     float nx = n.x * n.x;                                           // 1 on the sides
     float line1 = 1.0 - smoothstep(0.0, 1.0, t);                    // the outermost pixel
     float line2 = 1.0 - smoothstep(1.0, 2.0, t);                    // and the one inside it
     float glow = exp(-t / 3.5);                                     // ~8 px inner glow
-    float light = highlight * ny * (0.50 * line1 + 0.10 * line2 + 0.10 * glow);
-    float dark = highlight * nx * 0.80 * line1;
+    float lit = ny + sideLight * nx;                               // where the edge catches light
+    float light = highlight * lit * (0.50 * line1 + 0.10 * line2 + 0.10 * glow);
+    float dark = highlight * nx * (1.0 - sideLight) * 0.80 * line1;
     col = mix(col, vec3(1.0), clamp(light, 0.0, 1.0));
     col = col * (1.0 - clamp(dark, 0.0, 0.9));
 

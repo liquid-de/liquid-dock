@@ -29,8 +29,10 @@ transparent top bar. Three parts:
   - a right-click menu: the app's windows, its desktop actions (New Private Window, …), recent
     files with Forget Recent Files, New Window, Keep in Dock, Edit Application… and Quit.
 - **`topbar/`: the top bar (a Plasma panel, QML and C++).** The panel's containment is ours, so
-  Plasma draws no panel background: the bar is a black gradient (7.5 % → clear) with white text
-  and icons, and windows still stop below it like under any panel. On it:
+  Plasma draws no panel background: the bar is clear, with white text and icons, over a shadow
+  like macOS 26's (black at about 24 % at the top edge, easing out to nothing at about twice the
+  bar's height, on the wallpaper only: it's a click-through surface under every window), and
+  windows still stop below it like under any panel. On it:
   - the distribution's logo menu: About This PC, your favourite apps, an Applications submenu
     with every app by category (right-click an app to add it to or remove it from Favorites;
     they're kept in `~/.config/liquidshellrc`), System Settings…, App Store…, Sleep, Restart…,
@@ -58,7 +60,8 @@ transparent top bar. Three parts:
     your devices with Add Device (a QR code) and Remove, and Send Files…; drop files on the
     droplet to send them. Its settings are in Liquid Settings → TideDrop;
   - the Control Center: network, Bluetooth and Do Not Disturb toggles, display brightness,
-    volume, and what's playing;
+    volume, and what's playing. Switches that are on and the sliders' fill use the accent colour
+    of your colour scheme (System Settings → Colors & Themes), and follow it when it changes;
   - the clock; clicking it opens Notification Center (notification history and a calendar, with
     today's Google Calendar events, or the next ones, when [liquid-widgets](https://github.com/liquid-de/liquid-widgets) is installed);
   - notifications: Plasma's own Notifications widget, which the bar adds to itself and keeps
@@ -174,7 +177,12 @@ starts from the dock's glass as configured above (keys after it still override).
 white window behind light text), the glass is frosted and darkened (or lightened) just enough,
 and left alone elsewhere. `contrast=0..1` moves that limit: the brightest the glass may get
 behind light text (default 0.25), or the darkest behind dark text (default 0.80). The top bar's
-popups use `liquidglass;material=dock;text=light;...`. Anything after the first space is ignored.
+popups use `liquidglass;material=dock;text=light;...`. `sidelight=0..1`: the side edges are a dark
+hairline (0, as on the dock) or lit like the top and bottom (1). `shapes=x,y,w,h,r/x,y,w,h,r/...`
+(window-local px, `r` < 0 for fully round, at most 8) makes the glass those boxes instead of the
+window, each with its own edge, and leaves the rest of the window clear: the Control Center's
+tiles float as separate pieces of glass, with no panel behind them. Anything after the first space
+is ignored.
 Ask KWin's blur for the same window too (`KWindowEffects::enableBlurBehind`) for a frosted
 backdrop: the glass is drawn over it.
 
@@ -187,13 +195,14 @@ backdrop: the glass is drawn over it.
 | `dock/dockbackend.*` | Desktop actions, recent files, opening URLs, layer-shell margins and input region |
 | `dock/qml/Main.qml` | Dock window, task model, layout, magnification, click handling, menu |
 | `dock/qml/DockIcon.qml` | One icon: magnification, bounce, running dot, tooltip |
-| `topbar/main.qml` | The bar: gradient, active window, Do Not Disturb, layout |
+| `topbar/main.qml` | The bar: its shadow, active window, Do Not Disturb, layout |
 | `topbar/AppMenuBar.qml` | Logo menu, app name, app menu buttons |
 | `topbar/*Button.qml` | Status icons, Control Center and their popups |
 | `topbar/Clock.qml` | Clock, Notification Center and calendar |
 | `topbar/CalendarEvents.qml` | Google Calendar events under the calendar (needs liquid-widgets' `org.kde.liquidcalendar`) |
 | `topbar/NotificationCard.qml` | One notification in Notification Center |
 | `topbar/Popup*.qml` | Popup window and its controls (switch, slider, rows) |
+| `topbar/GlassTile.qml` | A glass tile (Control Center, notifications); real glass in a tiles-only popup |
 | `topbar/plugin/` | C++ for the bar: app menus over D-Bus (`appmenu`), apps and favorites (`applications`), colours and glass check (`appearance`), updates, blur, system actions |
 | `topbar/launcher/` | Hidden widget the bar adds to itself so the Meta key opens the logo menu |
 | `topbar/icons/` | The bar's symbols |

@@ -2,6 +2,7 @@
 #pragma once
 
 #include <QColor>
+#include <KConfigWatcher>
 #include <QObject>
 #include <QtQmlIntegration>
 
@@ -16,6 +17,8 @@ class Appearance : public QObject
     Q_PROPERTY(QColor foreground READ foreground NOTIFY changed)
     Q_PROPERTY(QColor secondary READ secondary NOTIFY changed)
     Q_PROPERTY(QColor tertiary READ tertiary NOTIFY changed)
+    // The system accent colour (kdeglobals: the accent, else the scheme's selection colour), for
+    // sliders and toggles that are on.
     Q_PROPERTY(QColor accent READ accent NOTIFY changed)
     // Hover and pressed highlights, separators, the fill of tiles and inactive controls.
     Q_PROPERTY(QColor hover READ hover NOTIFY changed)
@@ -47,10 +50,15 @@ public:
     // Asks KWin again whether the glass effect is loaded (e.g. when a popup opens).
     Q_INVOKABLE void checkGlass();
 
+
 Q_SIGNALS:
-    void changed(); // never emitted: the colours are fixed
+    void changed(); // when the system accent colour changes
     void glassAvailableChanged();
 
 private:
+    void readAccent();
+
     bool m_glassAvailable = false;
+    QColor m_accent;
+    KConfigWatcher::Ptr m_watcher;
 };

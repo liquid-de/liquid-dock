@@ -23,6 +23,7 @@ plasma_add_applet(org.kde.liquidshell.topbar
         PopupRow.qml
         PopupSlider.qml
         PopupButton.qml
+        GlassTile.qml
         NetworkButton.qml
         SoundButton.qml
         BluetoothButton.qml
