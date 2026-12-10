@@ -17,7 +17,12 @@ if [[ ! -f "$root/build/plugins/kwin/effects/plugins/liquidglass.so" || ! -x "$r
 fi
 
 export XDG_CONFIG_HOME="$here/state/config"
-mkdir -p "$XDG_CONFIG_HOME"
+# And its own state directory: the activity manager the demo's Plasma starts on its own bus
+# makes a new activity and saves it as current in $XDG_STATE_HOME. In the real one, your session's
+# activity manager would then find no current activity at the next login, and Plasma would have
+# no desktop (wallpaper changes do nothing).
+export XDG_STATE_HOME="$here/state/state"
+mkdir -p "$XDG_CONFIG_HOME" "$XDG_STATE_HOME"
 cp "$here/kwinrc" "$XDG_CONFIG_HOME/kwinrc"
 
 # Desktop-file fixes for the task manager's app matching, visible only inside the demo.
