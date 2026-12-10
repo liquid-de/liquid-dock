@@ -18,6 +18,7 @@
 #include <memory>
 #include <optional>
 #include <unordered_map>
+#include <vector>
 
 namespace KWin
 {
@@ -134,6 +135,10 @@ private:
     {
         std::unique_ptr<GLTexture> texture; // unmodified backdrop behind the window, device pixels
         std::unique_ptr<GLFramebuffer> framebuffer;
+        // For glass with text over it: the backdrop halved three times (1/2, 1/4, 1/8), a smooth
+        // local average for the shader. Plain blits, as mipmaps came out as garbage on some drivers.
+        std::vector<std::unique_ptr<GLTexture>> smallTextures;
+        std::vector<std::unique_ptr<GLFramebuffer>> smallFramebuffers;
     };
 
     struct WindowData
@@ -224,7 +229,7 @@ private:
         int smoothness = -1;
         int textTone = -1;
         int toneLimit = -1;
-        int toneColor = -1;
+        int toneTex = -1;
         int toneSpacing = -1;
     } m_loc;
 

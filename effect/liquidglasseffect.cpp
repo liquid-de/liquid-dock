@@ -138,7 +138,7 @@ LiquidGlassEffect::LiquidGlassEffect()
     m_loc.smoothness = m_shader->uniformLocation("smoothness");
     m_loc.textTone = m_shader->uniformLocation("textTone");
     m_loc.toneLimit = m_shader->uniformLocation("toneLimit");
-    m_loc.toneColor = m_shader->uniformLocation("toneColor");
+    m_loc.toneTex = m_shader->uniformLocation("toneTex");
     m_loc.toneSpacing = m_shader->uniformLocation("toneSpacing");
 
     m_dbus = std::make_unique<LiquidGlassShapesAdaptor>(this);
@@ -268,8 +268,8 @@ RectF LiquidGlassEffect::glassRect(EffectWindow *w, const GlassStyle &style)
 // bezel, refraction, aberration, blur, saturation, tint and highlight, as configured) so a window
 // looks like the dock; keys given after it still override. text=light|dark says what colour the
 // window's text is, and the glass then darkens (or lightens) over backdrops that would wash it
-// out; contrast=0..1 moves that limit (default 0.36 for light text, the most the glass may
-// brighten to, and 0.78 for dark text, the least). Anything after the first space is ignored
+// out; contrast=0..1 moves that limit (default 0.25 for light text, the most the glass may
+// brighten to, and 0.80 for dark text, the least). Anything after the first space is ignored
 // (KWin may add " <2>" to repeated titles). Defaults suit small frosted panels.
 std::optional<LiquidGlassEffect::GlassStyle> LiquidGlassEffect::styleFromCaption(const QString &caption) const
 {
@@ -350,7 +350,7 @@ std::optional<LiquidGlassEffect::GlassStyle> LiquidGlassEffect::styleFromCaption
         }
     }
     if (style.toneLimit <= 0 && style.textTone != 0) {
-        style.toneLimit = style.textTone > 0 ? 0.36 : 0.78;
+        style.toneLimit = style.textTone > 0 ? 0.25 : 0.80;
     }
     return style;
 }
@@ -1366,6 +1366,8 @@ void LiquidGlassEffect::paintGlass(const RenderTarget &renderTarget, const Rende
     const QSize textureSize = scaledBackgroundRect.size();
     if (!render.texture || render.texture->size() != textureSize || render.texture->internalFormat() != textureFormat) {
         render.framebuffer.reset();
+        render.smallFramebuffers.clear();
+        render.smallTextures.clear();
         render.texture = GLTexture::allocate(textureFormat, textureSize);
         if (!render.texture) {
             qCWarning(LIQUIDGLASS) << "Failed to allocate backdrop texture";
@@ -1392,6 +1394,48 @@ void LiquidGlassEffect::paintGlass(const RenderTarget &renderTarget, const Rende
     for (const Rect &dirty : dirtyRegion.rects()) {
         const Rect dest = RectF(dirty.translated(-backgroundRect.topLeft())).scaled(scale).rounded();
         render.framebuffer->blitFromRenderTarget(renderTarget, viewport, dirty, dest);
+    }
+
+    // Glass with text over it: shrink the backdrop to 1/8 in three halvings. A linear blit to
+    // exactly half size averages each 2x2 block, so this is a box average the shader can read
+    // smoothly. Small, so redone whole whenever anything changed.
+    bool toneReady = false;
+    if (info.style.textTone != 0) {
+        if (render.smallTextures.empty()) {
+            QSize size = textureSize;
+            for (int i = 0; i < 3; ++i) {
+                size = QSize(std::max(1, (size.width() + 1) / 2), std::max(1, (size.height() + 1) / 2));
+                auto texture = GLTexture::allocate(textureFormat, size);
+                if (!texture) {
+                    break;
+                }
+                texture->setFilter(GL_LINEAR);
+                texture->setWrapMode(GL_CLAMP_TO_EDGE);
+                auto framebuffer = std::make_unique<GLFramebuffer>(texture.get());
+                if (!framebuffer->valid()) {
+                    break;
+                }
+                render.smallTextures.push_back(std::move(texture));
+                render.smallFramebuffers.push_back(std::move(framebuffer));
+            }
+            if (render.smallTextures.size() != 3) {
+                render.smallFramebuffers.clear();
+                render.smallTextures.clear();
+            }
+        }
+        if (!render.smallTextures.empty()) {
+            if (!dirtyRegion.isEmpty()) {
+                GLFramebuffer *source = render.framebuffer.get();
+                for (size_t i = 0; i < render.smallFramebuffers.size(); ++i) {
+                    GLFramebuffer *target = render.smallFramebuffers[i].get();
+                    EglContext::currentContext()->pushFramebuffer(source);
+                    target->blitFromFramebuffer(Rect(QPoint(0, 0), source->size()), Rect(QPoint(0, 0), target->size()), GL_LINEAR);
+                    EglContext::currentContext()->popFramebuffer();
+                    source = target;
+                }
+            }
+            toneReady = true;
+        }
     }
 
     // Geometry: the clipped rects, in device pixels relative to the window, with matching texcoords.
@@ -1450,12 +1494,12 @@ void LiquidGlassEffect::paintGlass(const RenderTarget &renderTarget, const Rende
     // Readable text: average the backdrop over about 32 logical px (16 samples 8 px apart) and
     // keep it on the text's side of the limit, pulling towards a dark grey (light text) or an
     // off-white (dark text).
-    const int tone = style.textTone;
+    const int tone = toneReady ? style.textTone : 0;
     m_shader->setUniform(m_loc.textTone, float(tone));
+    m_shader->setUniform(m_loc.toneTex, 1);
     if (tone != 0) {
         m_shader->setUniform(m_loc.toneLimit, float(style.toneLimit));
-        m_shader->setUniform(m_loc.toneColor, tone > 0 ? QVector3D(0.11f, 0.11f, 0.12f) : QVector3D(0.96f, 0.96f, 0.97f));
-        m_shader->setUniform(m_loc.toneSpacing, float(8.0 * gs * scale));
+        m_shader->setUniform(m_loc.toneSpacing, float(10.0 * gs * scale));
     }
 
     // Shaped glass: the client's boxes (centre, half size) in device px, melted together.
@@ -1485,6 +1529,11 @@ void LiquidGlassEffect::paintGlass(const RenderTarget &renderTarget, const Rende
         m_shader->setUniform(m_loc.smoothness, float(client->smoothness * gs * scale));
     }
 
+    if (tone != 0) {
+        glActiveTexture(GL_TEXTURE1);
+        render.smallTextures.back()->bind();
+        glActiveTexture(GL_TEXTURE0);
+    }
     render.texture->bind();
 
     glEnable(GL_BLEND);
@@ -1493,6 +1542,11 @@ void LiquidGlassEffect::paintGlass(const RenderTarget &renderTarget, const Rende
     vbo->draw(GL_TRIANGLES, 0, vertexCount);
     vbo->unbindArrays();
     glDisable(GL_BLEND);
+    if (tone != 0) {
+        glActiveTexture(GL_TEXTURE1);
+        render.smallTextures.back()->unbind();
+        glActiveTexture(GL_TEXTURE0);
+    }
 
     ShaderManager::instance()->popShader();
 }

@@ -17,13 +17,14 @@ uniform vec4 tint;           // rgb + strength in a
 uniform float highlight;     // specular rim strength
 uniform float opacity;
 
-// Keeping text readable: the glass is pulled towards toneColor just enough that the backdrop's
-// local average (a 4x4 grid of samples toneSpacing px apart) stays on the text's side of toneLimit.
-// textTone: 0 = off, 1 = light text (keep the glass at most toneLimit bright), -1 = dark text
-// (keep it at least toneLimit bright).
+// Keeping text readable. toneTex is the backdrop shrunk to 1/8 (a box average, same orientation
+// as texUnit); read with a few bilinear taps toneSpacing px apart it gives a smooth local average.
+// Where that average is too bright for light text (textTone 1) the glass is frosted towards it
+// and darkened to toneLimit; too dark for dark text (textTone -1), frosted and lightened.
+// textTone 0: off.
+uniform sampler2D toneTex;
 uniform float textTone;
 uniform float toneLimit;
-uniform vec3 toneColor;
 uniform float toneSpacing;
 
 // Shaped glass (a client's SetShapes): up to 8 boxes melted together with a smooth union.
@@ -146,19 +147,29 @@ void main(void)
     // the limit nothing changes, so over a dark wallpaper the glass looks as it always did; and
     // as each area is measured on its own, half a popup over a white window darkens only there.
     if (textTone != 0.0) {
+        // Smooth local average of the backdrop (tent-weighted 3x3 over the 1/8 copy), given the
+        // same saturation and tint as the glass.
         vec3 around = vec3(0.0);
-        for (int i = 0; i < 4; ++i) {
-            for (int j = 0; j < 4; ++j) {
-                around += sampleAt(p + (vec2(float(i), float(j)) - 1.5) * toneSpacing);
+        float weight = 0.0;
+        for (int i = -1; i <= 1; ++i) {
+            for (int j = -1; j <= 1; ++j) {
+                float w = (2.0 - abs(float(i))) * (2.0 - abs(float(j)));
+                around += w * texture(toneTex, toUv(clampInside(p + vec2(float(i), float(j)) * toneSpacing))).rgb;
+                weight += w;
             }
         }
-        around = mix(clamp(around / 16.0, 0.0, 1.0), tint.rgb, tint.a);
+        around = clamp(around / weight, 0.0, 1.0);
+        around = mix(vec3(luminance(around)), around, saturation);
+        around = mix(around, tint.rgb, tint.a);
         float l = luminance(around);
-        float lt = luminance(toneColor);
-        float excess = textTone > 0.0 ? l - toneLimit : toneLimit - l;
-        float room = textTone > 0.0 ? l - lt : lt - l;
-        float k = clamp(excess / max(room, 1e-3), 0.0, 0.92);
-        col = mix(col, toneColor, k);
+        // s: how much of the brightness (light text) or darkness (dark text) to keep. 1 at or
+        // below the limit, so nothing changes there and the correction starts without an edge.
+        float s = textTone > 0.0 ? (l > toneLimit ? toneLimit / max(l, 1e-3) : 1.0)
+                                 : (l < toneLimit ? (1.0 - toneLimit) / max(1.0 - l, 1e-3) : 1.0);
+        // Frost first, so what shows through (a window's edges and text) fades with the light,
+        // then scale: darkening by a factor keeps the backdrop's hue instead of greying it.
+        col = mix(col, around, clamp((1.0 - s) * 1.5, 0.0, 0.85));
+        col = textTone > 0.0 ? col * s : 1.0 - (1.0 - col) * s;
     }
 
     // Specular rim: a thin, soft line of light, a bit stronger where the edge faces the light
