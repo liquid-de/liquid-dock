@@ -1,3 +1,4 @@
 build/
 demo/state/
 .claude/settings.local.json
+build.log
