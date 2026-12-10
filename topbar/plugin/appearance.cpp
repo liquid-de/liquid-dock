@@ -69,11 +69,6 @@ QColor Appearance::control() const
     return QColor(255, 255, 255, 42);
 }
 
-QString Appearance::glassTint() const
-{
-    return QStringLiteral("28,28,30,120");
-}
-
 QColor Appearance::fallbackFill() const
 {
     return QColor(30, 30, 32, 225);

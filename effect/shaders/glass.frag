@@ -17,6 +17,15 @@ uniform vec4 tint;           // rgb + strength in a
 uniform float highlight;     // specular rim strength
 uniform float opacity;
 
+// Keeping text readable: the glass is pulled towards toneColor just enough that the backdrop's
+// local average (a 4x4 grid of samples toneSpacing px apart) stays on the text's side of toneLimit.
+// textTone: 0 = off, 1 = light text (keep the glass at most toneLimit bright), -1 = dark text
+// (keep it at least toneLimit bright).
+uniform float textTone;
+uniform float toneLimit;
+uniform vec3 toneColor;
+uniform float toneSpacing;
+
 // Shaped glass (a client's SetShapes): up to 8 boxes melted together with a smooth union.
 // shapeCount == 0 draws the single `box` above.
 uniform vec4 shapes[8];      // xy = centre, zw = half size
@@ -73,18 +82,28 @@ vec2 clampInside(vec2 p)
     return clamp(p, vec2(1.0), texSize - vec2(1.0));
 }
 
+vec3 sampleAt(vec2 p)
+{
+    return texture(texUnit, toUv(clampInside(p))).rgb;
+}
+
 vec3 sampleSoft(vec2 p)
 {
     if (blurRadius <= 0.01) {
-        return texture(texUnit, toUv(clampInside(p))).rgb;
+        return sampleAt(p);
     }
     float r = blurRadius;
-    vec3 c = texture(texUnit, toUv(clampInside(p))).rgb * 2.0;
-    c += texture(texUnit, toUv(clampInside(p + vec2( r,  r)))).rgb;
-    c += texture(texUnit, toUv(clampInside(p + vec2(-r,  r)))).rgb;
-    c += texture(texUnit, toUv(clampInside(p + vec2( r, -r)))).rgb;
-    c += texture(texUnit, toUv(clampInside(p + vec2(-r, -r)))).rgb;
+    vec3 c = sampleAt(p) * 2.0;
+    c += sampleAt(p + vec2( r,  r));
+    c += sampleAt(p + vec2(-r,  r));
+    c += sampleAt(p + vec2( r, -r));
+    c += sampleAt(p + vec2(-r, -r));
     return c / 6.0;
+}
+
+float luminance(vec3 c)
+{
+    return dot(c, vec3(0.2126, 0.7152, 0.0722));
 }
 
 void main(void)
@@ -117,9 +136,30 @@ void main(void)
     col.b = sampleSoft(p + dir * offset * (1.0 - aberration)).b;
 
     // Saturation boost and a light tint.
-    float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
+    float luma = luminance(col);
     col = mix(vec3(luma), col, saturation);
     col = mix(col, tint.rgb, tint.a);
+
+    // Readable text over any backdrop: measure how bright the tinted glass is around here (the
+    // backdrop averaged over a couple of dozen pixels, so detail and text-sized features don't
+    // matter) and, past the limit, pull it towards toneColor until it sits at the limit. Below
+    // the limit nothing changes, so over a dark wallpaper the glass looks as it always did; and
+    // as each area is measured on its own, half a popup over a white window darkens only there.
+    if (textTone != 0.0) {
+        vec3 around = vec3(0.0);
+        for (int i = 0; i < 4; ++i) {
+            for (int j = 0; j < 4; ++j) {
+                around += sampleAt(p + (vec2(float(i), float(j)) - 1.5) * toneSpacing);
+            }
+        }
+        around = mix(clamp(around / 16.0, 0.0, 1.0), tint.rgb, tint.a);
+        float l = luminance(around);
+        float lt = luminance(toneColor);
+        float excess = textTone > 0.0 ? l - toneLimit : toneLimit - l;
+        float room = textTone > 0.0 ? l - lt : lt - l;
+        float k = clamp(excess / max(room, 1e-3), 0.0, 0.92);
+        col = mix(col, toneColor, k);
+    }
 
     // Specular rim: a thin, soft line of light, a bit stronger where the edge faces the light
     // (top-left) and fainter on the opposite side. Blended towards white rather than added,

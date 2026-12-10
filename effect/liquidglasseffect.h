@@ -9,6 +9,7 @@
 
 #include <QColor>
 #include <QDBusContext>
+#include <QHash>
 #include <QStringList>
 #include <QTimer>
 
@@ -102,6 +103,10 @@ private:
         qreal highlight = 0.3;
         qreal insetTop = 0; // transparent strip at the top that isn't glass
         qreal insetBottom = 0; // transparent strip at the bottom that isn't glass
+        // The window's text, so the glass keeps it readable over any backdrop (see glass.frag):
+        // 1 = light text (the glass is kept dark enough), -1 = dark text (kept light enough), 0 = none.
+        int textTone = 0;
+        qreal toneLimit = 0; // brightest (light text) or darkest (dark text) the glass may get, 0..1
         enum class Animation {
             None,
             Popup, // fades in and drops a few pixels into place; fades out
@@ -188,7 +193,11 @@ private:
     void slotMaximizeAboutToChange(Window *window, MaximizeMode mode);
     void updateCornerRadius(Window *window);
     void fillOrRestore(Window *window);
+    void fillOnOpen(Window *window);
     RectF fillArea(Window *window) const;
+    bool isSensibleRestore(Window *window, const RectF &rect) const;
+    RectF restoreGeometryFor(Window *window, const RectF &candidate) const;
+    static QString appKey(Window *window);
     void startMorph(Window *window);
     void endMorph(EffectWindow *w);
     void paintGlass(const RenderTarget &renderTarget, const RenderViewport &viewport, EffectWindow *w, WindowData &info, int mask, const Region &deviceRegion, const WindowPaintData &data);
@@ -213,6 +222,10 @@ private:
         int shapeRadius = -1;
         int shapeCount = -1;
         int smoothness = -1;
+        int textTone = -1;
+        int toneLimit = -1;
+        int toneColor = -1;
+        int toneSpacing = -1;
     } m_loc;
 
     std::vector<ShapeClient> m_shapeClients;
@@ -242,6 +255,10 @@ private:
     qreal m_fillGap = 0; // space between a filled window and the dock's glass
     bool m_adjustingMaximize = false;
     std::unordered_map<Window *, RectF> m_filled; // window filled by us -> geometry to go back to
+    // App (desktop file name or class) -> geometry to go back to of its last window that closed
+    // while filled. A reopened app comes back filled (it saved the filled size, or reopens
+    // maximized); this is where un-filling it goes. In memory only.
+    QHash<QString, RectF> m_lastRestore;
 
     // Fill/un-fill animation, like KWin's Maximize effect: the window is drawn moving and scaling
     // from its old geometry to the new one while its old contents fade out.

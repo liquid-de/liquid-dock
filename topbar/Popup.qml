@@ -51,8 +51,9 @@ PlasmaCore.Dialog {
 
     // How the liquidglass effect draws us: the dock's own glass material (lens rim, refraction,
     // tint and highlight, as set for the dock), over the frosted backdrop that WindowBlur asks
-    // KWin for, so text stays readable.
-    title: "liquidglass;material=dock;radius=" + radius + ";squircle=" + squircle + ";insettop=" + gap + ";anim=popup"
+    // KWin for. text=light: our text is light (Appearance), so the effect darkens the glass
+    // wherever the backdrop would wash it out (a white window behind us), and only there.
+    title: "liquidglass;material=dock;text=light;radius=" + radius + ";squircle=" + squircle + ";insettop=" + gap + ";anim=popup"
 
     mainItem: Item {
         width: popup.contentWidth

@@ -136,6 +136,10 @@ LiquidGlassEffect::LiquidGlassEffect()
     m_loc.shapeRadius = m_shader->uniformLocation("shapeRadius");
     m_loc.shapeCount = m_shader->uniformLocation("shapeCount");
     m_loc.smoothness = m_shader->uniformLocation("smoothness");
+    m_loc.textTone = m_shader->uniformLocation("textTone");
+    m_loc.toneLimit = m_shader->uniformLocation("toneLimit");
+    m_loc.toneColor = m_shader->uniformLocation("toneColor");
+    m_loc.toneSpacing = m_shader->uniformLocation("toneSpacing");
 
     m_dbus = std::make_unique<LiquidGlassShapesAdaptor>(this);
     if (!QDBusConnection::sessionBus().registerObject(ShapesPath, m_dbus.get(), QDBusConnection::ExportScriptableSlots)) {
@@ -145,6 +149,17 @@ LiquidGlassEffect::LiquidGlassEffect()
     reconfigure(ReconfigureAll);
 
     connect(effects, &EffectsHandler::windowAdded, this, &LiquidGlassEffect::slotWindowAdded);
+    // Only windows that open from now on, not the ones already there when the effect loads.
+    connect(effects, &EffectsHandler::windowAdded, this, [this](EffectWindow *w) {
+        if (Window *window = w->window()) {
+            // After KWin has finished mapping it (placement, initial maximize).
+            QTimer::singleShot(0, this, [this, guard = QPointer<Window>(window)]() {
+                if (guard) {
+                    fillOnOpen(guard);
+                }
+            });
+        }
+    });
     connect(effects, &EffectsHandler::windowDeleted, this, &LiquidGlassEffect::slotWindowDeleted);
     connect(effects, &EffectsHandler::viewRemoved, this, &LiquidGlassEffect::slotViewRemoved);
     connect(effects, &EffectsHandler::windowClosed, this, &LiquidGlassEffect::slotWindowClosed);
@@ -251,8 +266,11 @@ RectF LiquidGlassEffect::glassRect(EffectWindow *w, const GlassStyle &style)
 // blur, saturation, highlight, insettop, insetbottom (logical px or plain numbers), tint=r,g,b,a
 // (0-255), anim=popup|notification and material=dock, which starts from the dock's glass (its
 // bezel, refraction, aberration, blur, saturation, tint and highlight, as configured) so a window
-// looks like the dock; keys given after it still override. Anything after the first space is
-// ignored (KWin may add " <2>" to repeated titles). Defaults suit small frosted panels.
+// looks like the dock; keys given after it still override. text=light|dark says what colour the
+// window's text is, and the glass then darkens (or lightens) over backdrops that would wash it
+// out; contrast=0..1 moves that limit (default 0.36 for light text, the most the glass may
+// brighten to, and 0.78 for dark text, the least). Anything after the first space is ignored
+// (KWin may add " <2>" to repeated titles). Defaults suit small frosted panels.
 std::optional<LiquidGlassEffect::GlassStyle> LiquidGlassEffect::styleFromCaption(const QString &caption) const
 {
     static const QString prefix = QStringLiteral("liquidglass");
@@ -293,6 +311,12 @@ std::optional<LiquidGlassEffect::GlassStyle> LiquidGlassEffect::styleFromCaption
             if (c.size() == 4) {
                 style.tint = QColor(c[0].toInt(), c[1].toInt(), c[2].toInt(), c[3].toInt());
             }
+        } else if (key == QLatin1String("text")) {
+            if (value == QLatin1String("light")) {
+                style.textTone = 1;
+            } else if (value == QLatin1String("dark")) {
+                style.textTone = -1;
+            }
         } else if (key == QLatin1String("anim")) {
             if (value == QLatin1String("popup")) {
                 style.animation = GlassStyle::Animation::Popup;
@@ -321,7 +345,12 @@ std::optional<LiquidGlassEffect::GlassStyle> LiquidGlassEffect::styleFromCaption
             style.insetTop = std::max<qreal>(0, number);
         } else if (key == QLatin1String("insetbottom")) {
             style.insetBottom = std::max<qreal>(0, number);
+        } else if (key == QLatin1String("contrast")) {
+            style.toneLimit = std::clamp<qreal>(number, 0.0, 1.0);
         }
+    }
+    if (style.toneLimit <= 0 && style.textTone != 0) {
+        style.toneLimit = style.textTone > 0 ? 0.36 : 0.78;
     }
     return style;
 }
@@ -518,7 +547,11 @@ void LiquidGlassEffect::slotWindowAdded(EffectWindow *w)
             m_filled.erase(window);
         });
         connect(window, &Window::closed, this, [this, window]() {
-            m_filled.erase(window);
+            if (auto it = m_filled.find(window); it != m_filled.end()) {
+                // Closed while filled: the app will likely reopen at the filled size.
+                m_lastRestore.insert(appKey(window), it->second);
+                m_filled.erase(it);
+            }
             m_cornerOriginal.erase(window);
         });
         for (auto signal : {&Window::activeChanged, &Window::maximizedChanged, &Window::fullScreenChanged, &Window::borderRadiusChanged}) {
@@ -695,6 +728,13 @@ void LiquidGlassEffect::slotViewRemoved(RenderView *view)
 // Effects can't veto a maximize, so it's undone right after KWin starts it. Both changes happen
 // before KWin sends the app its next configure (they're batched), so the app only sees the end
 // result.
+//
+// Since a filled window isn't maximized, the app saves it as a normal window of nearly screen
+// size, and on Wayland it can't place itself: it reopens at that size wherever KWin's placement
+// puts it (centered, offset from the corner). So a window that opens that big, or opens really
+// maximized, is filled right away. Whatever the source, the geometry to go back to is checked
+// (restoreGeometryFor): an empty one would shrink the window to its minimum size, and one as
+// big as the fill would make maximizing do nothing.
 
 RectF LiquidGlassEffect::fillArea(Window *window) const
 {
@@ -720,8 +760,61 @@ RectF LiquidGlassEffect::fillArea(Window *window) const
     return found && area.height() > 100 ? area : RectF();
 }
 
+bool LiquidGlassEffect::isSensibleRestore(Window *window, const RectF &rect) const
+{
+    if (!rect.isValid() || rect.width() < std::max<qreal>(window->minSize().width(), 150)
+        || rect.height() < std::max<qreal>(window->minSize().height(), 150)) {
+        return false;
+    }
+    LogicalOutput *output = window->output();
+    if (!output) {
+        return true;
+    }
+    RectF big = fillArea(window);
+    if (big.isEmpty()) {
+        big = workspace()->clientArea(MaximizeArea, window, output);
+    }
+    // Going back to about the filled/maximized size looks like nothing happened.
+    return rect.width() < big.width() * 0.9 || rect.height() < big.height() * 0.9;
+}
+
+RectF LiquidGlassEffect::restoreGeometryFor(Window *window, const RectF &candidate) const
+{
+    if (isSensibleRestore(window, candidate)) {
+        return candidate;
+    }
+    LogicalOutput *output = window->output();
+    if (!output) {
+        return candidate;
+    }
+    const RectF area = workspace()->clientArea(MaximizeArea, window, output);
+    if (const auto it = m_lastRestore.constFind(appKey(window)); it != m_lastRestore.constEnd()
+        && isSensibleRestore(window, *it) && area.contains(it->center())) {
+        return *it;
+    }
+    // Nothing better known: two thirds of the screen, centered.
+    QSizeF size = area.size() * 2.0 / 3.0;
+    size = size.expandedTo(window->minSize()).boundedTo(window->maxSize()).boundedTo(area.size());
+    RectF rect(QPointF(), size);
+    rect.moveCenter(area.center());
+    return RectF(rect.topLeft().toPoint(), rect.size().toSize());
+}
+
+QString LiquidGlassEffect::appKey(Window *window)
+{
+    return window->desktopFileName().isEmpty() ? window->resourceClass() : window->desktopFileName();
+}
+
 void LiquidGlassEffect::slotMaximizeAboutToChange(Window *window, MaximizeMode mode)
 {
+    if (mode == MaximizeRestore && window->requestedMaximizeMode() == MaximizeFull && !m_adjustingMaximize
+        && window->isNormalWindow() && !isSensibleRestore(window, window->geometryRestore())) {
+        // Un-maximizing a window with nothing sensible to go back to: one mapped maximized has an
+        // empty restore geometry, and KWin then lets the app pick its size, which is usually the
+        // same big size. KWin reads the restore geometry after this signal, so this replaces it.
+        window->setGeometryRestore(restoreGeometryFor(window, window->geometryRestore()));
+        return;
+    }
     if (!m_fillOnMaximize || m_adjustingMaximize || mode != MaximizeFull
         || window->requestedMaximizeMode() == MaximizeFull || !window->isNormalWindow()) {
         return;
@@ -773,28 +866,77 @@ void LiquidGlassEffect::fillOrRestore(Window *window)
         // The dock auto-hides: keep the real maximize. From a window filled while it didn't,
         // un-maximizing goes back to before the fill.
         if (filled != m_filled.end()) {
-            window->setGeometryRestore(filled->second);
+            window->setGeometryRestore(restoreGeometryFor(window, filled->second));
             m_filled.erase(filled);
         }
         return;
     }
     RectF target;
     if (filled != m_filled.end()) {
-        target = filled->second; // maximizing a filled window un-fills it
+        target = restoreGeometryFor(window, filled->second); // maximizing a filled window un-fills it
         m_filled.erase(filled);
     } else {
         target = fillArea(window);
         if (target.isEmpty()) {
             return; // no dock on this screen: keep the real maximize
         }
-        m_filled[window] = window->geometryRestore();
+        m_filled[window] = restoreGeometryFor(window, window->geometryRestore());
     }
-    qCDebug(LIQUIDGLASS) << "maximize of" << window->caption() << "->" << target;
+    qCDebug(LIQUIDGLASS) << "maximize of" << window->caption() << "->" << target << "restore" << window->geometryRestore();
     startMorph(window);
     m_adjustingMaximize = true;
     window->maximize(MaximizeRestore);
     window->moveResize(target);
     m_adjustingMaximize = false;
+}
+
+void LiquidGlassEffect::fillOnOpen(Window *window)
+{
+    if (!m_fillOnMaximize || m_dodgeWindows || window->isDeleted() || !window->isNormalWindow() || window->isTransient()
+        || !window->isResizable() || window->isFullScreen() || m_filled.contains(window)) {
+        return;
+    }
+    const RectF target = fillArea(window);
+    if (target.isEmpty()) {
+        return;
+    }
+    const bool maximized = window->requestedMaximizeMode() == MaximizeFull;
+    const RectF frame = window->moveResizeGeometry();
+    if (!maximized && (frame.width() < target.width() * 0.9 || frame.height() < target.height() * 0.9)) {
+        return; // an ordinary window
+    }
+    const RectF restore = restoreGeometryFor(window, maximized ? window->geometryRestore() : frame);
+    qCInfo(LIQUIDGLASS) << "opened" << (maximized ? "maximized:" : "at about the fill size:") << window->caption()
+                         << frame << "-> fill" << target << "restore" << restore;
+    m_adjustingMaximize = true;
+    if (maximized) {
+        window->maximize(MaximizeRestore);
+    }
+    window->moveResize(target);
+    m_adjustingMaximize = false;
+    m_filled[window] = restore;
+
+    // The app may still ack the configure KWin sent before the fill, which carries the placed
+    // position, and KWin then moves the window back there (Firefox does). Put it back on the fill
+    // if that happens while it's just opened.
+    auto conn = std::make_shared<QMetaObject::Connection>();
+    auto retries = std::make_shared<int>(10);
+    *conn = connect(window, &Window::frameGeometryChanged, this, [this, window, target, conn, retries]() {
+        if (window->isDeleted() || window->isInteractiveMove() || window->isInteractiveResize() || !m_filled.contains(window) || *retries <= 0) {
+            disconnect(*conn);
+            return;
+        }
+        const RectF frame = window->frameGeometry();
+        if (frame == target || window->moveResizeGeometry() == target) {
+            return;
+        }
+        --*retries;
+        qCInfo(LIQUIDGLASS) << "opened window" << window->caption() << "moved back to" << frame << ", filling again";
+        window->moveResize(target);
+    });
+    QTimer::singleShot(3000, this, [conn]() {
+        disconnect(*conn);
+    });
 }
 
 void LiquidGlassEffect::startMorph(Window *window)
@@ -1305,6 +1447,16 @@ void LiquidGlassEffect::paintGlass(const RenderTarget &renderTarget, const Rende
     m_shader->setUniform(m_loc.tint, QVector4D(style.tint.redF(), style.tint.greenF(), style.tint.blueF(), style.tint.alphaF()));
     m_shader->setUniform(m_loc.highlight, float(style.highlight));
     m_shader->setUniform(m_loc.opacity, float(w->opacity() * data.opacity() * (client ? client->opacity : 1.0)));
+    // Readable text: average the backdrop over about 32 logical px (16 samples 8 px apart) and
+    // keep it on the text's side of the limit, pulling towards a dark grey (light text) or an
+    // off-white (dark text).
+    const int tone = style.textTone;
+    m_shader->setUniform(m_loc.textTone, float(tone));
+    if (tone != 0) {
+        m_shader->setUniform(m_loc.toneLimit, float(style.toneLimit));
+        m_shader->setUniform(m_loc.toneColor, tone > 0 ? QVector3D(0.11f, 0.11f, 0.12f) : QVector3D(0.96f, 0.96f, 0.97f));
+        m_shader->setUniform(m_loc.toneSpacing, float(8.0 * gs * scale));
+    }
 
     // Shaped glass: the client's boxes (centre, half size) in device px, melted together.
     std::array<float, MaxShapes * 4> boxes{};

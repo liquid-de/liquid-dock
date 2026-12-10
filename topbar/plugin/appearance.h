@@ -22,8 +22,8 @@ class Appearance : public QObject
     Q_PROPERTY(QColor separator READ separator NOTIFY changed)
     Q_PROPERTY(QColor tile READ tile NOTIFY changed)
     Q_PROPERTY(QColor control READ control NOTIFY changed)
-    // The glass tint for the effect, "r,g,b,a", and a plain fill for when there's no glass.
-    Q_PROPERTY(QString glassTint READ glassTint NOTIFY changed)
+    // A plain fill for when there's no glass. With glass, Popup tells the effect its text is
+    // light (text=light in its title), and the effect keeps the glass dark enough behind it.
     Q_PROPERTY(QColor fallbackFill READ fallbackFill NOTIFY changed)
     Q_PROPERTY(bool glassAvailable READ glassAvailable NOTIFY glassAvailableChanged)
 
@@ -38,7 +38,6 @@ public:
     QColor separator() const;
     QColor tile() const;
     QColor control() const;
-    QString glassTint() const;
     QColor fallbackFill() const;
     bool glassAvailable() const
     {

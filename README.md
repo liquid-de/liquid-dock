@@ -157,7 +157,7 @@ Optional, in `~/.config/kwinrc`, group `[Effect-liquidglass]`. Reload with
 | `HideDuration` | 280 | Hide/show animation length in ms |
 | `RevealOnEdge` | true | Pointer at the bottom screen edge shows a hidden dock until the pointer leaves it |
 | `RevealHideDelay` | 400 | How long after the pointer leaves a revealed dock it hides again, in ms |
-| `FillOnMaximize` | true | With `DodgeWindows` off, maximizing a window fills the area above the dock instead (with it on, maximize is always a real one) |
+| `FillOnMaximize` | true | With `DodgeWindows` off, maximizing a window fills the area above the dock instead (with it on, maximize is always a real one). A window that opens maximized, or at about the filled size (an app reopening after it was closed filled), opens filled |
 | `FillGap` | 0 | Space between a filled window and the dock, in px |
 | `FillAnimationDuration` | 150 | Length of the fill animation in ms (0 = none) |
 | `PopupAnimationDuration` | 200 | Open/close animation of glass popups, in ms |
