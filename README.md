@@ -214,6 +214,17 @@ backdrop: the glass is drawn over it.
 - Dodging is done by the compositor: the dock app isn't told it was hidden.
 - Colours are clamped to SDR.
 - Top bar: apps that don't export their menus over D-Bus (most GTK, Electron and Firefox on
-  Wayland) show only their name.
+  Wayland) show only their name. Electron apps (GitHub Desktop, VS Code, ...) export their menu
+  only when they run under Xwayland, so run that app with `--ozone-platform=x11`, e.g. for
+  GitHub Desktop:
+
+  ```bash
+  sed 's|^Exec=/usr/bin/github-desktop|Exec=/usr/bin/github-desktop --ozone-platform=x11|' \
+      /usr/share/applications/github-desktop.desktop > ~/.local/share/applications/github-desktop.desktop
+  ```
+
+  It has to be started after the top bar (the bar is what makes the menu service run). For a
+  sharp window with fractional scaling, set System Settings → Display & Monitor → Legacy
+  Applications (X11) to "Apply scaling themselves".
 - Top bar: Plasma's network, sound, Bluetooth, brightness, media and notification modules
   aren't stable APIs, so a Plasma update can break a popup. Check after Plasma updates.
