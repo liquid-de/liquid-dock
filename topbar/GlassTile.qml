@@ -11,7 +11,7 @@ import org.kde.liquidshell
 Item {
     id: tile
 
-    property real radius: Math.min(height / 2, 34)
+    property real radius: Math.min(height / 2, 26)
     property bool hovered: false
     // Set by a tilesOnly Popup while the effect draws this tile.
     property bool effectGlass: false

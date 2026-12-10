@@ -98,15 +98,14 @@ PlasmaCore.Dialog {
     // tint and highlight, as set for the dock), over the frosted backdrop that WindowBlur asks
     // KWin for. text=light: our text is light (Appearance), so the effect darkens the glass
     // wherever the backdrop would wash it out (a white window behind us), and only there.
-    // Clearer than the dock, like macOS 26's Control Center: no tint, more frosting and saturation,
-    // so the wallpaper's colour carries through, and the darkening for light text only starts over
-    // brighter backdrops (contrast=0.45) than the default.
-    // Tiles: the same glass, a touch lighter, with circular corners, and no glass at all until the
-    // tiles' places are known (rather than a panel for a moment).
+    // One glass for every popup and for the Control Center's tiles: darkened a little and more
+    // saturated, with a softer rim than the dock's, lit all round (sidelight=1).
+    readonly property string glassStyle: "liquidglass;material=dock;text=light;contrast=0.6;tint=10,16,30,90;saturation=1.5;blur=8;highlight=0.5;sidelight=1"
+    // Tiles get no glass at all until their places are known (rather than a panel for a moment).
     title: !tileGlass
-        ? "liquidglass;material=dock;text=light;contrast=0.45;tint=255,255,255,0;saturation=1.35;blur=8;radius=" + radius + ";squircle=" + squircle + ";insettop=" + gap + ";anim=popup"
+        ? glassStyle + ";radius=" + radius + ";squircle=" + squircle + ";insettop=" + gap + ";anim=popup"
         : tileShapes !== ""
-        ? "liquidglass;material=dock;text=light;contrast=0.6;tint=10,16,30,90;saturation=1.5;blur=8;squircle=2;sidelight=1;shapes=" + tileShapes + ";anim=popup"
+        ? glassStyle + ";squircle=2;shapes=" + tileShapes + ";anim=popup"
         : "Control Center"
 
     mainItem: Item {
