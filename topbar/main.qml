@@ -206,7 +206,10 @@ ContainmentItem {
         color: "transparent"
         flags: Qt.FramelessWindowHint | Qt.WindowTransparentForInput | Qt.WindowDoesNotAcceptFocus
 
-        LayerShell.Window.scope: "liquidshell-bar-shadow"
+        // KWin makes a layer-shell surface's window type from its scope, and an unknown scope is
+        // a Normal window, which other windows snap to (to the shadow's bottom edge). A Dock is
+        // never a snap target, so windows only snap to the bar itself (the work area's edge).
+        LayerShell.Window.scope: "dock"
         LayerShell.Window.layer: LayerShell.Window.LayerBottom
         LayerShell.Window.anchors: LayerShell.Window.AnchorTop | LayerShell.Window.AnchorLeft | LayerShell.Window.AnchorRight
         LayerShell.Window.exclusionZone: -1
