@@ -189,11 +189,11 @@ ContainmentItem {
     readonly property string activeMenuService: activeData(TaskManager.AbstractTasksModel.ApplicationMenuServiceName) || ""
     readonly property string activeMenuPath: activeData(TaskManager.AbstractTasksModel.ApplicationMenuObjectPath) || ""
 
-    // Black at 30 % at the top edge, fading out at the bottom.
+    // Black at 7.5 % at the top edge, fading out at the bottom.
     Rectangle {
         anchors.fill: parent
         gradient: Gradient {
-            GradientStop { position: 0.0; color: Qt.rgba(0, 0, 0, 0.3) }
+            GradientStop { position: 0.0; color: Qt.rgba(0, 0, 0, 0.075) }
             GradientStop { position: 1.0; color: Qt.rgba(0, 0, 0, 0) }
         }
     }

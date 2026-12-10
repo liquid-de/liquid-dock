@@ -29,7 +29,7 @@ transparent top bar. Three parts:
   - a right-click menu: the app's windows, its desktop actions (New Private Window, …), recent
     files with Forget Recent Files, New Window, Keep in Dock, Edit Application… and Quit.
 - **`topbar/`: the top bar (a Plasma panel, QML and C++).** The panel's containment is ours, so
-  Plasma draws no panel background: the bar is a black gradient (30 % → clear) with white text
+  Plasma draws no panel background: the bar is a black gradient (7.5 % → clear) with white text
   and icons, and windows still stop below it like under any panel. On it:
   - the distribution's logo menu: About This PC, your favourite apps, an Applications submenu
     with every app by category (right-click an app to add it to or remove it from Favorites;
