@@ -130,7 +130,7 @@ BarButton {
             text: power.hasBattery ? "Battery Settings…" : "Power Settings…"
             onClicked: {
                 popup.visible = false;
-                SystemInfo.openSettings("kcm_powerdevilprofilesconfig");
+                SystemInfo.openSettings("energy");
             }
         }
     }

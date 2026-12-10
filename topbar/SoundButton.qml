@@ -86,7 +86,7 @@ BarButton {
             text: "Sound Settings…"
             onClicked: {
                 popup.visible = false;
-                SystemInfo.openSettings("kcm_pulseaudio");
+                SystemInfo.openSettings("sound");
             }
         }
     }

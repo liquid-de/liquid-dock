@@ -109,7 +109,7 @@ RowLayout {
         }
         switch (id) {
         case "about": SystemInfo.openApplication("org.kde.kinfocenter"); break;
-        case "settings": SystemInfo.openApplication("systemsettings"); break;
+        case "settings": SystemInfo.openSettings(); break;
         case "store": SystemInfo.openApplication("org.kde.discover"); break;
         case "sleep": session.suspend(); break;
         case "restart": session.requestReboot(); break;

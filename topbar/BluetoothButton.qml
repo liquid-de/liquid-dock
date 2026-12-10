@@ -113,7 +113,7 @@ BarButton {
             text: "Bluetooth Settings…"
             onClicked: {
                 popup.visible = false;
-                SystemInfo.openSettings("kcm_bluetooth");
+                SystemInfo.openSettings("bluetooth");
             }
         }
     }

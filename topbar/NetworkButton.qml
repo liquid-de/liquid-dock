@@ -108,10 +108,10 @@ BarButton {
 
         PopupSeparator {}
         PopupButton {
-            text: "Network Settings…"
+            text: devices.wirelessDeviceAvailable ? "Wi-Fi Settings…" : "Network Settings…"
             onClicked: {
                 popup.visible = false;
-                SystemInfo.openSettings("kcm_networkmanagement");
+                SystemInfo.openSettings(devices.wirelessDeviceAvailable ? "wifi" : "network");
             }
         }
     }

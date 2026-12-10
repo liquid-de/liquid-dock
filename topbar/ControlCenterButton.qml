@@ -241,7 +241,7 @@ BarButton {
                                 networkHandler.enableWireless(!enabledConnections.wirelessEnabled);
                             } else {
                                 popup.visible = false;
-                                SystemInfo.openSettings("kcm_networkmanagement");
+                                SystemInfo.openSettings("network");
                             }
                         }
                     }

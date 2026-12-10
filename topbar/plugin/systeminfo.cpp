@@ -12,6 +12,7 @@
 #include <QDBusPendingReply>
 #include <QDir>
 #include <QFile>
+#include <QHash>
 #include <QStandardPaths>
 #include <QIcon>
 #include <QTextStream>
@@ -71,13 +72,27 @@ void SystemInfo::openApplication(const QString &desktopName)
     job->start();
 }
 
-void SystemInfo::openSettings(const QString &module)
+void SystemInfo::openSettings(const QString &page)
 {
-    auto *job = new KIO::CommandLauncherJob(QStringLiteral("systemsettings"), {module});
+    if (!QStandardPaths::findExecutable(QStringLiteral("liquid-settings")).isEmpty()) {
+        auto *job = new KIO::CommandLauncherJob(QStringLiteral("liquid-settings"), page.isEmpty() ? QStringList() : QStringList{page});
+        job->setDesktopName(QStringLiteral("org.kde.liquidsettings"));
+        job->start();
+        return;
+    }
+    // System Settings' module for each page the top bar links to.
+    static const QHash<QString, QString> modules = {
+        {QStringLiteral("wifi"), QStringLiteral("kcm_networkmanagement")},
+        {QStringLiteral("network"), QStringLiteral("kcm_networkmanagement")},
+        {QStringLiteral("bluetooth"), QStringLiteral("kcm_bluetooth")},
+        {QStringLiteral("sound"), QStringLiteral("kcm_pulseaudio")},
+        {QStringLiteral("energy"), QStringLiteral("kcm_powerdevilprofilesconfig")},
+    };
+    const QString module = modules.value(page.section(QLatin1Char('/'), 0, 0));
+    auto *job = new KIO::CommandLauncherJob(QStringLiteral("systemsettings"), module.isEmpty() ? QStringList() : QStringList{module});
     job->setDesktopName(QStringLiteral("systemsettings"));
     job->start();
 }
-
 
 QObject *SystemInfo::addApplet(QObject *containment, const QString &plugin)
 {
