@@ -168,9 +168,15 @@ Optional, in `~/.config/kwinrc`, group `[Effect-liquidglass]`. Reload with
 
 Other windows can ask for glass with their title, so each can have its own look:
 `liquidglass;radius=18;squircle=4;bezel=10;refraction=5;aberration=0.03;blur=1.5;saturation=1.6;highlight=0.4;insettop=6;tint=28,28,30,120;anim=popup`.
-Keys left out get popup-style defaults; `anim` is `popup` or `notification`. Anything after the
-first space is ignored. Ask KWin's blur for the same window too (`KWindowEffects::enableBlurBehind`)
-for a frosted backdrop: the glass is drawn over it.
+Keys left out get popup-style defaults; `anim` is `popup` or `notification`. `material=dock`
+starts from the dock's glass as configured above (keys after it still override). `text=light` or
+`text=dark` says what colour the window's text is: wherever the backdrop would wash it out (a
+white window behind light text), the glass is frosted and darkened (or lightened) just enough,
+and left alone elsewhere. `contrast=0..1` moves that limit: the brightest the glass may get
+behind light text (default 0.25), or the darkest behind dark text (default 0.80). The top bar's
+popups use `liquidglass;material=dock;text=light;...`. Anything after the first space is ignored.
+Ask KWin's blur for the same window too (`KWindowEffects::enableBlurBehind`) for a frosted
+backdrop: the glass is drawn over it.
 
 ## Files
 
