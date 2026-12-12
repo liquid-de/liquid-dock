@@ -65,7 +65,11 @@ transparent top bar. Three parts:
   - the clock; clicking it opens Notification Center (notification history and a calendar, with
     today's Google Calendar events, or the next ones, when [liquid-widgets](https://github.com/liquid-de/liquid-widgets) is installed);
   - notifications: Plasma's own Notifications widget, which the bar adds to itself and keeps
-    hidden. Its popups show at the top right as usual.
+    hidden. Its popups show at the top right as usual;
+  - the clipboard manager: Plasma's own Clipboard widget (Klipper), which the bar also adds to
+    itself and keeps hidden, since it normally lives in the system tray the bar replaces. It
+    keeps what you copied after the app you copied from closes, and Meta+V shows the clipboard
+    history.
 
   The bar is styled for dark mode only. Its popups are liquid glass with continuous-curvature (squircle) corners, more
   frosted than the dock, and fade and drop in; without the effect they get a plain dark

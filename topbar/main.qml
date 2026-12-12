@@ -64,9 +64,14 @@ ContainmentItem {
     //   notification popups, which appear next to it (the top right).
     // - Our launcher widget (launcher/), which Plasma activates on Meta and Alt+F1: that opens
     //   the logo menu.
+    // - KDE's own Clipboard widget, which runs Klipper, the clipboard manager. Plasma normally
+    //   loads it in the system tray, which the bar replaces. Without it, whatever an app copied
+    //   is gone once that app quits (on Wayland the app that copied serves every paste), and
+    //   there's no clipboard history (Meta+V).
     readonly property string notificationsPlugin: "org.kde.plasma.notifications"
     readonly property string launcherPlugin: "org.kde.liquidshell.launcher"
-    readonly property var hiddenPlugins: [notificationsPlugin, launcherPlugin]
+    readonly property string clipboardPlugin: "org.kde.plasma.clipboard"
+    readonly property var hiddenPlugins: [notificationsPlugin, launcherPlugin, clipboardPlugin]
     Item {
         id: hiddenHost
         anchors.right: parent.right
